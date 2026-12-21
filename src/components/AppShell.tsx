@@ -8,6 +8,7 @@ import {
   Compass,
   ExternalLink,
   Flag,
+  KeyRound,
   Map as MapIcon,
   Moon,
   SlidersHorizontal,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSettings } from "./SettingsContext";
+import { OnboardingModal } from "./OnboardingModal";
 
 const NAV_ITEMS = [
   { href: "/", label: "Courses", icon: MapIcon },
@@ -32,7 +34,15 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { unit, toggleUnit, theme, toggleTheme, isOnline } = useSettings();
+  const {
+    unit,
+    toggleUnit,
+    theme,
+    toggleTheme,
+    isOnline,
+    golfKitReady,
+    openSetupModal,
+  } = useSettings();
   const [showQuitGolfModal, setShowQuitGolfModal] = useState(false);
   const [golfbidderUrl, setGolfbidderUrl] = useState(
     "https://www.golfbidder.com/sell-or-part-exchange",
@@ -121,6 +131,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               {isOnline ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
               <span className="hidden sm:inline">{isOnline ? "Online" : "Offline"}</span>
             </span>
+
+            <button
+              type="button"
+              onClick={() => openSetupModal(golfKitReady ? 0 : 1)}
+              className="inline-flex h-9 items-center gap-1 rounded-full border px-2.5 text-xs font-extrabold cursor-pointer"
+              style={{
+                backgroundColor: golfKitReady ? "var(--ok-bg)" : "var(--accent-bg)",
+                borderColor: golfKitReady ? "var(--ok)" : "var(--accent)",
+                color: golfKitReady ? "var(--ok)" : "var(--accent)",
+              }}
+              aria-label={golfKitReady ? "GolfKit setup and walkthrough" : "Connect GolfKit API key"}
+              title={golfKitReady ? "GolfKit connected — open walkthrough" : "Connect your GolfKit API key"}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{golfKitReady ? "Key" : "Setup"}</span>
+            </button>
 
             <button
               type="button"
@@ -270,6 +296,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       )}
+      <OnboardingModal />
     </div>
   );
 }

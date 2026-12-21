@@ -64,7 +64,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const client = getGolfKitClient();
+    const client = getGolfKitClient(request);
 
     if (body.mode === "shot_tracer") {
       const res = await client.callTool("start_shot_tracer", {

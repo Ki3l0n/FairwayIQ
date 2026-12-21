@@ -10,6 +10,11 @@ import {
   type ReactNode,
 } from "react";
 import type { ThemeMode, UnitSystem } from "@/lib/types";
+import {
+  getStoredGolfKitKey,
+  hasCompletedOnboarding,
+} from "@/lib/golfkit-client-auth";
+import { maskGolfKitKey } from "@/lib/golfkit-byok";
 
 interface SettingsContextValue {
   unit: UnitSystem;
@@ -25,6 +30,15 @@ interface SettingsContextValue {
   stimpFt: number;
   setStimpFt: (stimp: number) => void;
   isOnline: boolean;
+  hasUserGolfKitKey: boolean;
+  serverKeyConfigured: boolean;
+  golfKitReady: boolean;
+  maskedUserKey: string;
+  setupModalOpen: boolean;
+  setupModalInitialStep: number;
+  openSetupModal: (step?: number) => void;
+  closeSetupModal: () => void;
+  refreshGolfKitAuth: () => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -44,6 +58,44 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [activeHole, setActiveHoleState] = useState<number>(1);
   const [stimpFt, setStimpFtState] = useState<number>(10);
   const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [hasUserGolfKitKey, setHasUserGolfKitKey] = useState<boolean>(false);
+  const [maskedUserKey, setMaskedUserKey] = useState<string>("");
+  const [serverKeyConfigured, setServerKeyConfigured] = useState<boolean>(false);
+  const [setupModalOpen, setSetupModalOpen] = useState<boolean>(false);
+  const [setupModalInitialStep, setSetupModalInitialStep] = useState<number>(0);
+
+  const refreshGolfKitAuth = useCallback(() => {
+    const key = getStoredGolfKitKey();
+    setHasUserGolfKitKey(Boolean(key));
+    setMaskedUserKey(key ? maskGolfKitKey(key) : "");
+  }, []);
+
+  const openSetupModal = useCallback((step = 0) => {
+    setSetupModalInitialStep(step);
+    setSetupModalOpen(true);
+  }, []);
+
+  const closeSetupModal = useCallback(() => {
+    setSetupModalOpen(false);
+  }, []);
+
+  useEffect(() => {
+    refreshGolfKitAuth();
+    if (!hasCompletedOnboarding()) {
+      setSetupModalInitialStep(0);
+      setSetupModalOpen(true);
+    }
+    fetch("/api/golf/config")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { serverKeyConfigured?: boolean } | null) => {
+        if (data && typeof data.serverKeyConfigured === "boolean") {
+          setServerKeyConfigured(data.serverKeyConfigured);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable — keep false default
+      });
+  }, [refreshGolfKitAuth]);
 
   useEffect(() => {
     try {
@@ -149,6 +201,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, []);
 
+  const golfKitReady = hasUserGolfKitKey || serverKeyConfigured;
+
   const value = useMemo(
     () => ({
       unit,
@@ -164,6 +218,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       stimpFt,
       setStimpFt,
       isOnline,
+      hasUserGolfKitKey,
+      serverKeyConfigured,
+      golfKitReady,
+      maskedUserKey,
+      setupModalOpen,
+      setupModalInitialStep,
+      openSetupModal,
+      closeSetupModal,
+      refreshGolfKitAuth,
     }),
     [
       unit,
@@ -179,6 +242,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       stimpFt,
       setStimpFt,
       isOnline,
+      hasUserGolfKitKey,
+      serverKeyConfigured,
+      golfKitReady,
+      maskedUserKey,
+      setupModalOpen,
+      setupModalInitialStep,
+      openSetupModal,
+      closeSetupModal,
+      refreshGolfKitAuth,
     ],
   );
 

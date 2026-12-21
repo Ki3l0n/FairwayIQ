@@ -5,10 +5,20 @@ import {
   GolfKitError,
   type GolfKitTerms,
 } from "../golfkit";
+import { resolveGolfKitApiKey } from "./golfkit-byok";
 
-export function getGolfKitClient(): GolfKitClient {
+export function getGolfKitClient(request?: Request): GolfKitClient {
+  const resolved = resolveGolfKitApiKey(request, process.env.GOLFKIT_API_KEY);
+  if (!resolved) {
+    throw new GolfKitError({
+      status: 401,
+      code: "api_key_required",
+      message:
+        "GolfKit API key required. Tap Setup in the header to connect your own GolfKit account.",
+    });
+  }
   return new GolfKitClient({
-    apiKey: process.env.GOLFKIT_API_KEY,
+    apiKey: resolved.apiKey,
     baseUrl: process.env.GOLFKIT_BASE_URL,
   });
 }

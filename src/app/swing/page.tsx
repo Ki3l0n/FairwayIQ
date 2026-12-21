@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useSettings } from "@/components/SettingsContext";
 import { getDb } from "@/lib/db";
+import { golfKitFetch } from "@/lib/golfkit-client-auth";
 import {
   extractVideoTimestamp,
   matchVideoToTrackMan,
@@ -60,7 +61,7 @@ function extractFrames(raw: unknown): SwingFrameImage[] {
 }
 
 export default function SwingPage() {
-  const { unit } = useSettings();
+  const { unit, golfKitReady, openSetupModal } = useSettings();
 
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -162,7 +163,7 @@ export default function SwingPage() {
           ? videoFile.type
           : "video/mp4";
 
-      const startRes = await fetch("/api/golf/swing/start", {
+      const startRes = await golfKitFetch("/api/golf/swing/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -201,7 +202,7 @@ export default function SwingPage() {
       setPipelineStage("3/4 Analyzing 3D swing mechanics (polling GolfKit)...");
       let ready = false;
       for (let attempt = 0; attempt < 10; attempt++) {
-        const statusRes = await fetch("/api/golf/swing/status", {
+        const statusRes = await golfKitFetch("/api/golf/swing/status", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ jobId }),
@@ -231,7 +232,7 @@ export default function SwingPage() {
 
       // 4. Fetch score, findings, coaching, frames, metrics (+ optional shot tracer)
       setPipelineStage("4/4 Fetching Swing Score, key frames & drills...");
-      const resultsRes = await fetch("/api/golf/swing/results", {
+      const resultsRes = await golfKitFetch("/api/golf/swing/results", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -277,7 +278,7 @@ export default function SwingPage() {
 
   const handleDeleteAnalysis = async (record: SwingAnalysisRecord) => {
     if (record.jobId && !record.deletedFromGolfKit) {
-      await fetch("/api/golf/swing/delete", {
+      await golfKitFetch("/api/golf/swing/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jobId: record.jobId }),
@@ -290,6 +291,28 @@ export default function SwingPage() {
   return (
     <div className="space-y-4">
       <section className="caddie-card p-4 space-y-3">
+        {!golfKitReady && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs"
+            style={{
+              backgroundColor: "var(--accent-bg)",
+              borderColor: "var(--accent)",
+              color: "var(--accent)",
+            }}
+          >
+            <span className="font-bold">
+              Connect your own GolfKit account to run AI swing video analysis.
+            </span>
+            <button
+              type="button"
+              onClick={() => openSetupModal(1)}
+              className="rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer"
+              style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+            >
+              Connect GolfKit →
+            </button>
+          </div>
+        )}
         <div>
           <h1 className="text-xl font-extrabold tracking-tight">
             Swing Video Analyzer &amp; TrackMan Sync

@@ -21,7 +21,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const client = getGolfKitClient();
+    const client = getGolfKitClient(request);
     const res = await client.callTool("get_swing_status", {
       jobId,
       ...(body.submitOnly ? { submitOnly: true } : {}),

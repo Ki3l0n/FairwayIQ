@@ -31,7 +31,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const client = getGolfKitClient();
+    const client = getGolfKitClient(request);
     const [scoreRes, findingsRes, coachingRes, framesRes, metricsRes, tracerRes] =
       await Promise.allSettled([
         client.callTool<GolfKitToolData>("get_swing_score", { jobId }),

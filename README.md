@@ -22,7 +22,15 @@
 - A **GolfKit API key** from [golfkit.dev/app](https://golfkit.dev/app) (kept strictly server-side)
 - *(Optional)* A **Cloudflare account** for deploying to Cloudflare Workers and using Workers AI for TrackMan screenshot OCR
 
-## Quick Start (Local)
+## Hosted Demo — Bring Your Own GolfKit Key (BYOK)
+
+Try FairwayIQ right away without deploying anything yourself — a first-run walkthrough guides you through connecting your own GolfKit account:
+
+- **Live URL:** `https://fairwayiq.adrian-account-638.workers.dev`
+- **No server-side key is stored on the hosted instance.** Your `GOLFKIT_API_KEY` from [golfkit.dev/app](https://golfkit.dev/app) is stored **only in your browser's `localStorage`** and forwarded over HTTPS per request via the `X-GolfKit-Api-Key` header.
+- **What works without a key:** TrackMan screenshot OCR & CSV/JSON imports, 18Birdies archive imports, the Club Fitting & Trade-In Lab (`/fitting`), and offline GPS / 3D green reading for already-cached course packs.
+
+## Quick Start (Self-Hosted)
 
 ```bash
 git clone https://github.com/Ki3l0n/FairwayIQ.git
@@ -98,7 +106,7 @@ FairwayIQ is pre-configured for Cloudflare Workers via **vinext** (`cloudflare.c
 | `npm run build` | Build Next.js production bundle. |
 | `npm run build:vinext` | Build Cloudflare Workers production bundle. |
 | `npm run typecheck` | Run TypeScript check (`tsc --noEmit`). |
-| `npm test` | Run unit tests via `node:test` (23 tests, mocked fetch). |
+| `npm test` | Run unit tests via `node:test` (24 tests, mocked fetch). |
 | `npm run verify` | Check GolfKit catalog reachability + free auth check (`list_feedback`). |
 | `npm run verify -- --balance` | Same as above, plus check prepaid balance ($0.001). |
 | `npm run demo [query]` | Search courses via `search_courses` ($0.001). |

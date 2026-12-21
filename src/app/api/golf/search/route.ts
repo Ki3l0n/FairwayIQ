@@ -18,7 +18,7 @@ export async function POST(request: Request) {
       limit?: number;
     };
 
-    const client = getGolfKitClient();
+    const client = getGolfKitClient(request);
     const args: {
       query?: string;
       latitude?: number;

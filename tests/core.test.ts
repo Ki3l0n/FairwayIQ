@@ -18,6 +18,12 @@ import {
   formatTradeInClipboardText,
 } from "../src/lib/marketplace.ts";
 import {
+  GOLFKIT_KEY_HEADER,
+  isValidGolfKitKey,
+  maskGolfKitKey,
+  resolveGolfKitApiKey,
+} from "../src/lib/golfkit-byok.ts";
+import {
   computeCourseHoleAverages,
   createSample18BirdiesExport,
   parse18BirdiesJson,
@@ -589,5 +595,34 @@ describe("club fitting engine and trade-in marketplace links", () => {
     assert.match(clip, /Left-Handed/);
     assert.match(clip, /Callaway Paradym/);
     assert.match(clip, /€185/);
+  });
+});
+
+describe("BYOK GolfKit API key helpers", () => {
+  it("validates, masks, and resolves BYOK header with env fallback", () => {
+    assert.equal(isValidGolfKitKey(""), false);
+    assert.equal(isValidGolfKitKey("gk_live_your_key_here"), false);
+    assert.equal(isValidGolfKitKey("short"), false);
+    assert.equal(isValidGolfKitKey("gk_live_bad key with spaces"), false);
+    assert.equal(isValidGolfKitKey("gk_live_valid_key_12345"), true);
+
+    assert.equal(maskGolfKitKey("gk_live_valid_key_12345"), "gk_live_••••2345");
+
+    const reqWithKey = new Request("https://example.com/api/golf/search", {
+      headers: { [GOLFKIT_KEY_HEADER]: "gk_live_user_header_9999" },
+    });
+    assert.deepEqual(
+      resolveGolfKitApiKey(reqWithKey, "gk_live_server_env_1111"),
+      { apiKey: "gk_live_user_header_9999", source: "header" },
+    );
+
+    const reqEmpty = new Request("https://example.com/api/golf/search");
+    assert.deepEqual(
+      resolveGolfKitApiKey(reqEmpty, "gk_live_server_env_1111"),
+      { apiKey: "gk_live_server_env_1111", source: "env" },
+    );
+
+    assert.equal(resolveGolfKitApiKey(reqEmpty, undefined), null);
+    assert.equal(resolveGolfKitApiKey(reqEmpty, "gk_live_your_key_here"), null);
   });
 });

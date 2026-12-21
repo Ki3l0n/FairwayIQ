@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const client = getGolfKitClient();
+    const client = getGolfKitClient(request);
     const courseId = String(body.courseId).trim();
 
     const [courseRes, teesRes] = await Promise.all([

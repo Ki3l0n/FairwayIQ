@@ -43,7 +43,7 @@ export async function POST(request: Request) {
       args.overlays = ["line", "tee", "green", "hazards", "arcs", "pin"];
     }
 
-    const client = getGolfKitClient();
+    const client = getGolfKitClient(request);
     const res = await client.callTool("get_hole_map", args);
     const attributions = collectAttributions([res.data.terms]);
 

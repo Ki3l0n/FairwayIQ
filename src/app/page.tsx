@@ -22,6 +22,7 @@ import { GreenHeatmap } from "@/components/GreenHeatmap";
 import { HoleDiagram } from "@/components/HoleDiagram";
 import { useSettings } from "@/components/SettingsContext";
 import { COURSE_PACK_TTL_MS, getDb } from "@/lib/db";
+import { golfKitFetch } from "@/lib/golfkit-client-auth";
 import { haversineMetres, nearestPolygonPoint } from "@/lib/geo";
 import { computeCourseHoleAverages } from "@/lib/importers/eighteen-birdies";
 import type {
@@ -40,8 +41,15 @@ import {
 } from "@/lib/units";
 
 export default function CoursesPage() {
-  const { unit, activeCourseId, setActiveCourseId, activeHole, setActiveHole } =
-    useSettings();
+  const {
+    unit,
+    activeCourseId,
+    setActiveCourseId,
+    activeHole,
+    setActiveHole,
+    golfKitReady,
+    openSetupModal,
+  } = useSettings();
 
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -106,7 +114,7 @@ export default function CoursesPage() {
     setSearching(true);
     setSearchError(null);
     try {
-      const res = await fetch("/api/golf/search", {
+      const res = await golfKitFetch("/api/golf/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: query.trim(), limit: 12 }),
@@ -134,7 +142,7 @@ export default function CoursesPage() {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          const res = await fetch("/api/golf/search", {
+          const res = await golfKitFetch("/api/golf/search", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -172,7 +180,7 @@ export default function CoursesPage() {
     setLoadingCourse(true);
     setCourseError(null);
     try {
-      const res = await fetch("/api/golf/course", {
+      const res = await golfKitFetch("/api/golf/course", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -229,7 +237,7 @@ export default function CoursesPage() {
         costMicros: 0,
       });
 
-      const listRes = await fetch("/api/golf/holes", {
+      const listRes = await golfKitFetch("/api/golf/holes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -261,7 +269,7 @@ export default function CoursesPage() {
           costMicros: totalCostMicros,
         });
 
-        const bundleRes = await fetch("/api/golf/hole-bundle", {
+        const bundleRes = await golfKitFetch("/api/golf/hole-bundle", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -403,6 +411,28 @@ export default function CoursesPage() {
     <div className="space-y-4">
       {/* Search Card */}
       <section className="caddie-card p-4">
+        {!golfKitReady && (
+          <div
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs"
+            style={{
+              backgroundColor: "var(--accent-bg)",
+              borderColor: "var(--accent)",
+              color: "var(--accent)",
+            }}
+          >
+            <span className="font-bold">
+              Connect your own GolfKit account to search courses &amp; download 24h packs.
+            </span>
+            <button
+              type="button"
+              onClick={() => openSetupModal(1)}
+              className="rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer"
+              style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+            >
+              Connect GolfKit →
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <h1 className="text-xl font-extrabold tracking-tight">

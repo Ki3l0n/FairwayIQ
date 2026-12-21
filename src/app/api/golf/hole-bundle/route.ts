@@ -43,7 +43,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const client = getGolfKitClient();
+    const client = getGolfKitClient(request);
     const coverage = body.coverage;
 
     // 1. Always fetch hole base geometry (tee, green front/center/back, centerline)
