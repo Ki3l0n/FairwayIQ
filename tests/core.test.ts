@@ -8,6 +8,16 @@ import {
 } from "../src/lib/geo.ts";
 import { computePuttRead } from "../src/lib/green-math.ts";
 import {
+  computeStaticLengthAndLie,
+  recommendShaftFlex,
+  runClubFittingAnalysis,
+} from "../src/lib/fitting-engine.ts";
+import {
+  buildMarketplaceSearchLinks,
+  buildTradeInLinks,
+  formatTradeInClipboardText,
+} from "../src/lib/marketplace.ts";
+import {
   computeCourseHoleAverages,
   createSample18BirdiesExport,
   parse18BirdiesJson,
@@ -431,5 +441,153 @@ describe("importers and units", () => {
       avgDistance: 229.7,
       variation: 49.3,
     });
+  });
+});
+
+describe("club fitting engine and trade-in marketplace links", () => {
+  it("computes static length/lie and shaft flex from speed or carry proxy", () => {
+    const std = computeStaticLengthAndLie(178, 86);
+    assert.equal(std.lengthAdjustment, "Standard");
+    assert.equal(std.lieAdjustment, "Standard (0°)");
+
+    const tall = computeStaticLengthAndLie(194, 97);
+    assert.equal(tall.lengthAdjustment, '+1.0"');
+    assert.equal(tall.lieAdjustment, "1°–2° Upright");
+
+    const fromSpeed = recommendShaftFlex({ driverClubSpeedMph: 98 });
+    assert.equal(fromSpeed.flex, "S");
+    assert.match(fromSpeed.rationale, /98\.0 mph/);
+
+    const fromCarry = recommendShaftFlex({ driverCarryM: 195 });
+    assert.equal(fromCarry.flex, "R");
+    assert.match(fromCarry.rationale, /195m/);
+  });
+
+  it("detects outdriven driver, bunched irons, high putts, and swing path cues", () => {
+    const now = Date.now();
+    const res = runClubFittingAnalysis({
+      profile: {
+        handedness: "right",
+        region: "eu",
+        budgetTier: "value",
+        primaryGoal: "consistency",
+        heightCm: 178,
+        wristToFloorCm: 86,
+      },
+      bagClubs: [
+        { id: "c1", name: "Driver", shortName: "DR", order: 1, stockCarryM: 210, stockTotalM: 230 },
+        { id: "c2", name: "3 Wood", shortName: "3W", order: 2, stockCarryM: 195, stockTotalM: 210 },
+        { id: "c3", name: "5 Iron", shortName: "5i", order: 5, stockCarryM: 170, stockTotalM: 180 },
+        { id: "c4", name: "6 Iron", shortName: "6i", order: 6, stockCarryM: 162, stockTotalM: 170 },
+        { id: "c5", name: "PW", shortName: "PW", order: 10, stockCarryM: 105, stockTotalM: 110 },
+        { id: "c6", name: "SW", shortName: "SW", order: 12, stockCarryM: 80, stockTotalM: 82 },
+      ],
+      trackmanSessions: [
+        {
+          id: "tm1",
+          name: "Range Test",
+          importedAt: now,
+          shots: [
+            { id: "s1", timestamp: now, club: "Driver", carryM: 180, totalM: 195, clubPathDeg: -4.2 },
+            { id: "s2", timestamp: now + 1000, club: "Driver", carryM: 140, totalM: 155 },
+            { id: "s3", timestamp: now + 2000, club: "Driver", carryM: 225, totalM: 245 },
+            { id: "s4", timestamp: now + 3000, club: "3 Wood", carryM: 190, totalM: 206 },
+            { id: "s5", timestamp: now + 4000, club: "3 Wood", carryM: 193, totalM: 209 },
+            { id: "s6", timestamp: now + 5000, club: "3 Wood", carryM: 188, totalM: 204 },
+            { id: "s7", timestamp: now + 6000, club: "5 Iron", carryM: 166, totalM: 178 },
+            { id: "s8", timestamp: now + 7000, club: "6 Iron", carryM: 164, totalM: 175 },
+          ],
+        },
+      ],
+      onCourseShots: [],
+      rounds: [
+        {
+          id: "r1",
+          source: "18birdies",
+          courseName: "Test Links",
+          playedAt: now,
+          totalScore: 102,
+          totalPar: 72,
+          totalPutts: 41,
+          holesPlayed: 18,
+          roundHandicap: 28,
+          firHit: 5,
+          firTotal: 14,
+          girHit: 4,
+          girTotal: 18,
+          holes: [],
+        },
+      ],
+      swingAnalyses: [
+        {
+          id: "sw1",
+          jobId: "job1",
+          createdAt: now,
+          videoName: "driver.mp4",
+          videoTimestamp: now,
+          clockOffsetSec: 0,
+          club: "Driver",
+          handedness: "right",
+          view: "down_the_line",
+          findings: { summary: "Over the top out-to-in swing path causing slice miss" },
+          status: "ready",
+        },
+      ],
+      unit: "m",
+    });
+
+    assert.ok(res.gapAlerts.some((a) => a.kind === "outdriven"), "Expected outdriven driver alert");
+    assert.ok(res.gapAlerts.some((a) => a.kind === "overlap"), "Expected 5i/6i overlap alert");
+    assert.ok(res.recommendations.some((r) => r.category === "driver"));
+    assert.ok(res.recommendations.some((r) => r.category === "hybrid"));
+    assert.ok(res.recommendations.some((r) => r.category === "putter"));
+    assert.ok(res.swingSignals.some((s) => s.toLowerCase().includes("slice")));
+    assert.ok(res.confidencePct >= 40);
+  });
+
+  it("builds region- and handedness-aware marketplace and trade-in links", () => {
+    const euLeft = buildMarketplaceSearchLinks({
+      query: "Callaway Rogue ST MAX Driver",
+      category: "driver",
+      handedness: "left",
+      region: "eu",
+      brand: "Callaway",
+    });
+    const gbEu = euLeft.find((l) => l.id === "golfbidder");
+    assert.ok(gbEu?.url.startsWith("https://www.golfbidder.com/catalogsearch/result/?q="));
+    assert.ok(gbEu?.url.includes("left%20handed"));
+    assert.ok(euLeft.some((l) => l.id === "callaway_preowned" && l.url.includes("eu.callawaygolfpreowned.com")));
+
+    const ukTrade = buildTradeInLinks("uk");
+    assert.ok(ukTrade[0].url.includes("golfbidder.co.uk/sell-or-part-exchange"));
+    assert.ok(ukTrade.some((l) => l.url.includes("golfclubs4cash.co.uk/pages/trade-in-page")));
+
+    const usTrade = buildTradeInLinks("us");
+    assert.equal(usTrade[0].id, "2ndswing_trade");
+
+    const clip = formatTradeInClipboardText(
+      [
+        {
+          id: "c1",
+          name: "Driver",
+          shortName: "DR",
+          order: 1,
+          stockCarryM: 210,
+          stockTotalM: 230,
+          brand: "Callaway",
+          model: "Paradym",
+          loftDeg: 10.5,
+          shaftFlex: "R",
+          condition: "good",
+          tradeInCandidate: true,
+          estimatedTradeInValue: 185,
+        },
+      ],
+      "left",
+      "€",
+    );
+    assert.match(clip, /Left-Handed/);
+    assert.match(clip, /Callaway Paradym/);
+    assert.match(clip, /€185/);
   });
 });

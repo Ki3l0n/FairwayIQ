@@ -6,15 +6,18 @@ import {
   Activity,
   ClipboardList,
   Compass,
+  ExternalLink,
   Flag,
   Map as MapIcon,
   Moon,
+  SlidersHorizontal,
   Sun,
   Target,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSettings } from "./SettingsContext";
 
 const NAV_ITEMS = [
@@ -23,12 +26,68 @@ const NAV_ITEMS = [
   { href: "/green", label: "Green", icon: Target },
   { href: "/swing", label: "Swing", icon: Activity },
   { href: "/range", label: "Range", icon: Flag },
+  { href: "/fitting", label: "Fitting", icon: SlidersHorizontal },
   { href: "/rounds", label: "Rounds", icon: ClipboardList },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { unit, toggleUnit, theme, toggleTheme, isOnline } = useSettings();
+  const [showQuitGolfModal, setShowQuitGolfModal] = useState(false);
+  const [golfbidderUrl, setGolfbidderUrl] = useState(
+    "https://www.golfbidder.com/sell-or-part-exchange",
+  );
+  const fittingTapRef = useRef<{ count: number; timer: number | null }>({
+    count: 0,
+    timer: null,
+  });
+
+  useEffect(() => {
+    const tapState = fittingTapRef.current;
+    return () => {
+      if (tapState.timer !== null) {
+        window.clearTimeout(tapState.timer);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showQuitGolfModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowQuitGolfModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showQuitGolfModal]);
+
+  const handleFittingTap = () => {
+    const state = fittingTapRef.current;
+    if (state.timer !== null) {
+      window.clearTimeout(state.timer);
+    }
+    state.count += 1;
+    if (state.count >= 5) {
+      state.count = 0;
+      state.timer = null;
+      try {
+        const raw = localStorage.getItem("fairwayiq_fitting_profile");
+        const parsed = raw ? (JSON.parse(raw) as { region?: string }) : null;
+        setGolfbidderUrl(
+          parsed?.region === "uk"
+            ? "https://www.golfbidder.co.uk/sell-or-part-exchange"
+            : "https://www.golfbidder.com/sell-or-part-exchange",
+        );
+      } catch {
+        setGolfbidderUrl("https://www.golfbidder.com/sell-or-part-exchange");
+      }
+      setShowQuitGolfModal(true);
+      return;
+    }
+    state.timer = window.setTimeout(() => {
+      state.count = 0;
+      state.timer = null;
+    }, 2500);
+  };
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -114,7 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         }}
         aria-label="Primary Navigation"
       >
-        <div className="mx-auto grid max-w-5xl grid-cols-6">
+        <div className="mx-auto grid max-w-5xl grid-cols-7">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active =
@@ -126,6 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={item.href === "/fitting" ? handleFittingTap : undefined}
                 className="flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[10px] sm:text-xs font-bold transition-colors"
                 style={{
                   color: active ? "var(--primary)" : "var(--text-muted)",
@@ -141,6 +201,75 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </div>
       </nav>
+
+      {showQuitGolfModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quit-golf-title"
+          onClick={() => setShowQuitGolfModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4"
+            style={{
+              backgroundColor: "var(--surface)",
+              borderColor: "var(--border)",
+              color: "var(--text)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <span
+                className="rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider"
+                style={{
+                  backgroundColor: "var(--danger-bg)",
+                  color: "var(--danger)",
+                }}
+              >
+                Caddie Intervention
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowQuitGolfModal(false)}
+                className="rounded-full p-1 cursor-pointer hover:opacity-75"
+                style={{ color: "var(--text-muted)" }}
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <h2 id="quit-golf-title" className="text-xl font-extrabold tracking-tight">
+                Time to Give Up Golf?
+              </h2>
+              <p className="text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                If you&apos;ve tapped <strong>Fitting</strong> five times looking for a miracle, maybe it&apos;s not the shaft flex… maybe it&apos;s time to cash out before the next triple bogey and take up bowling.
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <a
+                href={golfbidderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="caddie-btn-primary w-full gap-2 text-sm"
+              >
+                <span>Sell My Clubs on Golfbidder</span>
+                <ExternalLink className="h-4 w-4" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowQuitGolfModal(false)}
+                className="caddie-btn-secondary w-full text-xs cursor-pointer"
+              >
+                Fine, I&apos;ll shoot 72 next round
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

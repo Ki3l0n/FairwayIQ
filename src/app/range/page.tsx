@@ -11,6 +11,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useSettings } from "@/components/SettingsContext";
@@ -980,6 +981,22 @@ function RangeContent() {
             Add Club
           </button>
         </div>
+
+        <Link
+          href="/fitting"
+          className="flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold hover:opacity-85"
+          style={{
+            backgroundColor: "var(--bg)",
+            borderColor: "var(--primary)",
+            color: "var(--text)",
+          }}
+        >
+          <span>
+            Ready to optimize your bag? Open{" "}
+            <span style={{ color: "var(--primary)" }}>Club Fitting Lab (Beta)</span>
+          </span>
+          <span aria-hidden="true" style={{ color: "var(--primary)" }}>→</span>
+        </Link>
       </section>
 
       {/* Imported TrackMan Sessions */}

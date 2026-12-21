@@ -1,4 +1,4 @@
-const SHELL_CACHE = "fairwayiq-shell-v1";
+const SHELL_CACHE = "fairwayiq-shell-v2";
 const STATIC_CACHE = "fairwayiq-static-v1";
 const SHELL_ROUTES = [
   "/",
@@ -6,6 +6,7 @@ const SHELL_ROUTES = [
   "/green",
   "/swing",
   "/range",
+  "/fitting",
   "/rounds",
   "/manifest.webmanifest",
   "/icons/icon-192.svg",

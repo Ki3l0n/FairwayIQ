@@ -258,6 +258,140 @@ export interface MyBagClub {
   stockCarryM: number;
   stockTotalM: number;
   loftDeg?: number;
+  brand?: string;
+  model?: string;
+  shaftFlex?: "L" | "A" | "R" | "S" | "X";
+  shaftWeightG?: number;
+  condition?: "mint" | "good" | "average" | "well_used";
+  tradeInCandidate?: boolean;
+  estimatedTradeInValue?: number;
+  targetReplacementPrice?: number;
+}
+
+export type FittingRegion = "eu" | "uk" | "us";
+export type FittingBudgetTier = "value" | "mid" | "latest";
+export type ShaftFlex = "L" | "A" | "R" | "S" | "X";
+
+export interface FittingProfile {
+  handedness: "right" | "left";
+  handicap?: number;
+  heightCm?: number;
+  wristToFloorCm?: number;
+  region: FittingRegion;
+  budgetTier: FittingBudgetTier;
+  primaryGoal: "consistency" | "distance" | "scoring";
+}
+
+export interface ClubPerformanceSummary {
+  club: string;
+  order: number;
+  bagClub?: MyBagClub;
+  rangeCarryM?: number;
+  rangeTotalM?: number;
+  rangeRollM?: number;
+  rangeStdDevM?: number;
+  rangeSideM?: number;
+  clubSpeedMps?: number;
+  ballSpeedMps?: number;
+  smash?: number;
+  launchDeg?: number;
+  spinRpm?: number;
+  clubPathDeg?: number;
+  faceAngleDeg?: number;
+  attackAngleDeg?: number;
+  rangeShotCount: number;
+  onCourseAvgM?: number;
+  onCourseCount: number;
+  missLeftPct?: number;
+  missCenterPct?: number;
+  missRightPct?: number;
+  effectiveDistanceM: number;
+  distanceSource: "on_course" | "trackman" | "bag_stock";
+  gapToNextM?: number;
+}
+
+export interface FittingGapAlert {
+  id: string;
+  severity: "high" | "medium";
+  kind: "overlap" | "outdriven" | "gap" | "dispersion" | "miss_bias";
+  clubs: string[];
+  title: string;
+  detail: string;
+  deltaM?: number;
+}
+
+export interface ClubModelSuggestion {
+  name: string;
+  brand: string;
+  category: "driver" | "fairway" | "hybrid" | "irons" | "wedge" | "putter";
+  searchQuery: string;
+  why: string;
+  approxTier: FittingBudgetTier;
+}
+
+export interface FittingRecommendation {
+  id: string;
+  priority: "high" | "medium" | "low";
+  category:
+    | "driver"
+    | "fairway"
+    | "hybrid"
+    | "irons"
+    | "wedge"
+    | "putter"
+    | "shaft_lie";
+  title: string;
+  summary: string;
+  evidence: string[];
+  targetSpecs: string[];
+  replaceClubs?: string[];
+  suggestions: ClubModelSuggestion[];
+}
+
+export interface FittingAnalysisResult {
+  generatedAt: number;
+  confidencePct: number;
+  dataSources: {
+    trackmanShots: number;
+    onCourseShots: number;
+    rounds: number;
+    swingAnalyses: number;
+    bagSpecsCount: number;
+  };
+  inferredHandicap?: number;
+  inferredHandedness: "right" | "left";
+  roundMetrics: {
+    avgScore?: number;
+    avgPutts?: number;
+    firPct?: number;
+    girPct?: number;
+  };
+  staticFit: {
+    lengthAdjustment: string;
+    lieAdjustment: string;
+    recommendedFlex: ShaftFlex;
+    flexRationale: string;
+    ironShaftWeightRange: string;
+    driverShaftWeightRange: string;
+  };
+  clubSummaries: ClubPerformanceSummary[];
+  gapAlerts: FittingGapAlert[];
+  swingSignals: string[];
+  recommendations: FittingRecommendation[];
+  missingDataTips: string[];
+}
+
+export interface AiFitterReport {
+  generatedAt: number;
+  headline: string;
+  topPriorities: Array<{
+    title: string;
+    action: string;
+    expectedImpact: string;
+  }>;
+  fittingBayChecklist: string[];
+  swapStrategy: string;
+  caveats: string;
 }
 
 export interface ManualGreenNote {
