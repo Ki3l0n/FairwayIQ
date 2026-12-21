@@ -2,6 +2,8 @@
 
 **Offline-first golf GPS caddie, 3D green-reading assistant, swing video analyzer, and TrackMan / 18Birdies performance tracker PWA** powered by the [GolfKit API](https://api.golfkit.dev/llms.txt) and Cloudflare Workers.
 
+> **Live Demo (BYOK):** [fairwayiq.adrian-account-638.workers.dev](https://fairwayiq.adrian-account-638.workers.dev) — bring your own GolfKit API key from [golfkit.dev/app](https://golfkit.dev/app) (stored only in your browser).
+
 ## Features
 
 - **24-Hour Offline Course Packs (`/`)** — Search courses, inspect tees and scorecards, and download full 18-hole packs (geometry, hazards, elevation, and 3D green grids where available) into IndexedDB with automatic 24-hour expiration and offline flyover preview.
@@ -26,7 +28,7 @@
 
 Try FairwayIQ right away without deploying anything yourself — a first-run walkthrough guides you through connecting your own GolfKit account:
 
-- **Live URL:** `https://fairwayiq.adrian-account-638.workers.dev`
+- **Live URL:** [https://fairwayiq.adrian-account-638.workers.dev](https://fairwayiq.adrian-account-638.workers.dev)
 - **No server-side key is stored on the hosted instance.** Your `GOLFKIT_API_KEY` from [golfkit.dev/app](https://golfkit.dev/app) is stored **only in your browser's `localStorage`** and forwarded over HTTPS per request via the `X-GolfKit-Api-Key` header.
 - **What works without a key:** TrackMan screenshot OCR & CSV/JSON imports, 18Birdies archive imports, the Club Fitting & Trade-In Lab (`/fitting`), and offline GPS / 3D green reading for already-cached course packs.
 
