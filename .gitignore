@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.local
+.env.*.local
+dist/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+.vinext/
+.cloudflare/
+.wrangler/
+.vite/

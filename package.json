@@ -1,0 +1,58 @@
+{
+  "name": "fairwayiq",
+  "version": "0.1.0",
+  "description": "Offline-first golf GPS caddie, 3D green-reading assistant, swing video analyzer, and TrackMan / 18Birdies performance PWA powered by GolfKit.",
+  "license": "MIT",
+  "homepage": "https://github.com/Ki3l0n/FairwayIQ",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ki3l0n/FairwayIQ.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Ki3l0n/FairwayIQ/issues"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "verify": "node --env-file-if-exists=.env src/verify.ts",
+    "demo": "node --env-file-if-exists=.env src/demo.ts",
+    "setup:mcp": "node --env-file-if-exists=.env scripts/sync-mcp.ts",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "start:vinext": "vite preview",
+    "deploy:vinext": "vinext-cloudflare deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "cf": "^1.2.0",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "@vinext/cloudflare": "^1.5.1",
+    "dexie": "^4.4.7",
+    "dexie-react-hooks": "^4.4.0",
+    "lucide-react": "^1.94.0",
+    "next": "^15.5.31",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-server-dom-webpack": "^19.3.1",
+    "vinext": "^1.4.9"
+  }
+}

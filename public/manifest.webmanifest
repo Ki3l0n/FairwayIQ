@@ -1,0 +1,33 @@
+{
+  "name": "FairwayIQ — GolfKit GPS Caddie",
+  "short_name": "FairwayIQ",
+  "description": "Offline-first golf GPS caddie, 3D green-reading assistant, swing video analyzer, and TrackMan / 18Birdies performance tracker powered by GolfKit.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8faf7",
+  "theme_color": "#0b4a2b",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/range",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "sharedUrl"
+    }
+  }
+}
