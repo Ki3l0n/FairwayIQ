@@ -30,6 +30,7 @@ export async function POST(request: Request) {
       tee?: string;
       gender?: "M" | "F";
       coverage?: Partial<HoleCoverage>;
+      mode?: "full" | "realtime_only";
     };
 
     const courseId =
@@ -45,6 +46,74 @@ export async function POST(request: Request) {
 
     const client = getGolfKitClient(request);
     const coverage = body.coverage;
+
+    // Real-time-only refresh mode: skip Retained Data (get_hole, get_bunkers, get_water)
+    if (body.mode === "realtime_only") {
+      const shouldFetchGreen = coverage?.green === true;
+      const shouldFetchElevation = coverage?.elevation === true;
+
+      if (!shouldFetchGreen && !shouldFetchElevation) {
+        return NextResponse.json({
+          holeNumber,
+          attributions: [],
+          costMicros: 0,
+        });
+      }
+
+      const [slopeRes, green3dRes, elevRes] = await Promise.allSettled([
+        shouldFetchGreen
+          ? client.callTool("get_green_slope", { courseId, hole: holeNumber })
+          : Promise.resolve(null),
+        shouldFetchGreen
+          ? client.callTool("get_green_3d", { courseId, hole: holeNumber })
+          : Promise.resolve(null),
+        shouldFetchElevation
+          ? client.callTool("get_hole_elevation", { courseId, hole: holeNumber })
+          : Promise.resolve(null),
+      ]);
+
+      const termsList: (GolfKitTerms | undefined)[] = [];
+      const elevAttributions: (string | undefined)[] = [];
+      let costMicros = 0;
+
+      const unwrapRealtime = (
+        res: PromiseSettledResult<
+          Awaited<ReturnType<typeof client.callTool<GolfKitToolData>>> | null
+        >,
+      ) => {
+        if (res.status === "fulfilled" && res.value) {
+          termsList.push(res.value.data.terms);
+          if (typeof res.value.data.elevationAttribution === "string") {
+            elevAttributions.push(res.value.data.elevationAttribution);
+          }
+          costMicros += res.value.usage?.costMicros ?? 0;
+          return res.value.data;
+        }
+        return null;
+      };
+
+      const slopeData = unwrapRealtime(slopeRes);
+      const green3dData = unwrapRealtime(green3dRes);
+      const elevData = unwrapRealtime(elevRes);
+
+      const greenSlope = slopeData ? normalizeGreenSlope(slopeData) : undefined;
+      const green3d = green3dData ? normalizeGreen3D(green3dData) : undefined;
+      const elevation = elevData ? normalizeHoleElevation(elevData) : undefined;
+
+      if (greenSlope?.elevationAttribution) elevAttributions.push(greenSlope.elevationAttribution);
+      if (green3d?.elevationAttribution) elevAttributions.push(green3d.elevationAttribution);
+      if (elevation?.elevationAttribution) elevAttributions.push(elevation.elevationAttribution);
+
+      return NextResponse.json({
+        holeNumber,
+        greenSlope,
+        green3d,
+        elevation,
+        attributions: collectAttributions(termsList, elevAttributions),
+        elevationAttribution: elevAttributions.find(Boolean) ?? undefined,
+        costMicros,
+      });
+    }
 
     // 1. Always fetch hole base geometry (tee, green front/center/back, centerline)
     const holeRes = await client.getHole({

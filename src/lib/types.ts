@@ -145,6 +145,9 @@ export interface CoursePack {
   holesCount: number;
   downloadedAt: number;
   expiresAt: number;
+  retainedExpiresAt?: number;
+  realtimeExpiresAt?: number;
+  hasRealtimeOverlays?: boolean;
   holes: CachedHole[];
   scorecard: ScorecardHole[];
   attributions: string[];

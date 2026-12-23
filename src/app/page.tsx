@@ -21,7 +21,11 @@ import { AttributionFooter } from "@/components/AttributionFooter";
 import { GreenHeatmap } from "@/components/GreenHeatmap";
 import { HoleDiagram } from "@/components/HoleDiagram";
 import { useSettings } from "@/components/SettingsContext";
-import { COURSE_PACK_TTL_MS, getDb } from "@/lib/db";
+import {
+  REALTIME_OVERLAY_TTL_MS,
+  RETAINED_COURSE_TTL_MS,
+} from "@/lib/course-cache";
+import { getDb } from "@/lib/db";
 import { golfKitFetch } from "@/lib/golfkit-client-auth";
 import { haversineMetres, nearestPolygonPoint } from "@/lib/geo";
 import { computeCourseHoleAverages } from "@/lib/importers/eighteen-birdies";
@@ -313,6 +317,9 @@ export default function CoursesPage() {
       }
 
       const now = Date.now();
+      const hasRealtime = cachedHoles.some((h) =>
+        Boolean(h.green3d || h.greenSlope || h.elevation),
+      );
       const pack: CoursePack = {
         courseId: course.courseId,
         courseName: course.name,
@@ -321,7 +328,10 @@ export default function CoursesPage() {
         teeGender: tee?.gender ?? null,
         holesCount: cachedHoles.length,
         downloadedAt: now,
-        expiresAt: now + COURSE_PACK_TTL_MS,
+        expiresAt: now + RETAINED_COURSE_TTL_MS,
+        retainedExpiresAt: now + RETAINED_COURSE_TTL_MS,
+        realtimeExpiresAt: hasRealtime ? now + REALTIME_OVERLAY_TTL_MS : undefined,
+        hasRealtimeOverlays: hasRealtime,
         holes: cachedHoles.sort((a, b) => a.holeNumber - b.holeNumber),
         scorecard: existingScorecard,
         attributions: Array.from(attrs),
@@ -357,6 +367,94 @@ export default function CoursesPage() {
       gender: pack.teeGender ?? null,
     };
     await downloadCoursePack(courseSummary, teeObj, pack.scorecard);
+  };
+
+  const refreshRealtimeOverlays = async (pack: CoursePack) => {
+    const eligible = pack.holes.filter(
+      (h) => h.coverage.green || h.coverage.elevation,
+    );
+    if (eligible.length === 0) return;
+    setDownloading(true);
+    setCourseError(null);
+    let costMicros = 0;
+    try {
+      const updatedMap = new Map<
+        number,
+        {
+          greenSlope?: CachedHole["greenSlope"];
+          green3d?: CachedHole["green3d"];
+          elevation?: CachedHole["elevation"];
+        }
+      >();
+      let elevationAttr = pack.elevationAttribution;
+      const attrs = new Set(pack.attributions);
+
+      for (let i = 0; i < eligible.length; i++) {
+        const hole = eligible[i];
+        setDownloadProgress({
+          current: i + 1,
+          total: eligible.length,
+          label: `Refreshing 3D / Elevation for Hole ${hole.holeNumber}...`,
+          costMicros,
+        });
+        const res = await golfKitFetch("/api/golf/hole-bundle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            courseId: pack.courseId,
+            hole: hole.holeNumber,
+            coverage: hole.coverage,
+            mode: "realtime_only",
+          }),
+        });
+        const json = await res.json();
+        if (res.ok) {
+          updatedMap.set(hole.holeNumber, {
+            greenSlope: json.greenSlope,
+            green3d: json.green3d,
+            elevation: json.elevation,
+          });
+          costMicros += json.costMicros ?? 0;
+          if (json.elevationAttribution) elevationAttr = json.elevationAttribution;
+          if (Array.isArray(json.attributions)) {
+            for (const a of json.attributions) attrs.add(a);
+          }
+        }
+      }
+
+      const now = Date.now();
+      const nextHoles = pack.holes.map((h) => {
+        const patch = updatedMap.get(h.holeNumber);
+        if (!patch) return h;
+        return {
+          ...h,
+          greenSlope: patch.greenSlope ?? h.greenSlope,
+          green3d: patch.green3d ?? h.green3d,
+          elevation: patch.elevation ?? h.elevation,
+        };
+      });
+      const hasRealtime = nextHoles.some((h) =>
+        Boolean(h.green3d || h.greenSlope || h.elevation),
+      );
+      await getDb().coursePacks.put({
+        ...pack,
+        holes: nextHoles,
+        attributions: Array.from(attrs),
+        elevationAttribution: elevationAttr,
+        realtimeExpiresAt: hasRealtime ? now + REALTIME_OVERLAY_TTL_MS : undefined,
+        hasRealtimeOverlays: hasRealtime,
+      });
+      setDownloadProgress(null);
+    } catch (err) {
+      setCourseError(
+        err instanceof Error
+          ? err.message
+          : "Could not refresh 3D greens / elevation.",
+      );
+      setDownloadProgress(null);
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const clearPack = async (courseId: string) => {
@@ -436,10 +534,10 @@ export default function CoursesPage() {
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <h1 className="text-xl font-extrabold tracking-tight">
-              Courses &amp; 24h Offline Packs
+              Courses &amp; Offline Packs
             </h1>
             <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>
-              Search ~33,000 GolfKit courses, cache GPS &amp; 3D green data for offline play.
+              GPS shapes &amp; scorecards stay cached up to 12 months (§5.6). Real-time 3D greens &amp; elevation expire after 24h.
             </p>
           </div>
         </div>
@@ -573,7 +671,7 @@ export default function CoursesPage() {
               ) : (
                 <Download className="h-4 w-4" />
               )}
-              Download Course Pack (24h Offline)
+              Download Offline Course Pack
             </button>
           </div>
 
@@ -720,6 +818,21 @@ export default function CoursesPage() {
               const isSelected = activePack?.courseId === pack.courseId;
               const greenCount = pack.holes.filter((h) => h.green3d).length;
               const elevCount = pack.holes.filter((h) => h.elevation).length;
+              const supportsRealtime = pack.holes.some(
+                (h) => h.coverage.green || h.coverage.elevation,
+              );
+              const nowMs = Date.now();
+              const retainedExp =
+                pack.retainedExpiresAt ?? pack.downloadedAt + RETAINED_COURSE_TTL_MS;
+              const daysLeft = Math.max(
+                0,
+                Math.ceil((retainedExp - nowMs) / (24 * 60 * 60 * 1000)),
+              );
+              const realtimeActive = Boolean(
+                pack.hasRealtimeOverlays &&
+                  pack.realtimeExpiresAt &&
+                  pack.realtimeExpiresAt > nowMs,
+              );
               return (
                 <div
                   key={pack.courseId}
@@ -746,12 +859,30 @@ export default function CoursesPage() {
                       </div>
                     </div>
 
-                    <div
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums"
-                      style={{ backgroundColor: "var(--accent-bg)", color: "var(--accent)" }}
-                    >
-                      <Clock className="h-3 w-3" />
-                      Expires in {formatCountdown(pack.expiresAt)}
+                    <div className="flex flex-wrap gap-1.5 justify-end">
+                      <div
+                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums"
+                        style={{ backgroundColor: "var(--ok-bg)", color: "var(--ok)" }}
+                        title="Scorecard & OSM geometry retained up to 12 months per GolfKit Terms §5.6"
+                      >
+                        <Clock className="h-3 w-3" />
+                        {daysLeft > 30 ? "GPS & Card: 12mo" : `GPS: ${daysLeft}d left`}
+                      </div>
+                      {supportsRealtime && (
+                        <div
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums"
+                          style={{
+                            backgroundColor: realtimeActive
+                              ? "var(--accent-bg)"
+                              : "var(--surface-muted)",
+                            color: realtimeActive ? "var(--accent)" : "var(--text-muted)",
+                          }}
+                        >
+                          {realtimeActive
+                            ? `3D/Elev: ${formatCountdown(pack.realtimeExpiresAt!)}`
+                            : "3D/Elev expired (24h)"}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -771,6 +902,17 @@ export default function CoursesPage() {
                       <Compass className="h-3.5 w-3.5" />
                       Play GPS
                     </Link>
+                    {supportsRealtime && !realtimeActive && (
+                      <button
+                        type="button"
+                        disabled={downloading}
+                        onClick={() => void refreshRealtimeOverlays(pack)}
+                        className="caddie-btn-secondary px-3 min-h-[38px] text-xs cursor-pointer"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Refresh 3D / Elev
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={downloading}

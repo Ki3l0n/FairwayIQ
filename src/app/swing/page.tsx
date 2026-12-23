@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSettings } from "@/components/SettingsContext";
+import { getSwingPricingEstimate } from "@/lib/course-cache";
 import { getDb } from "@/lib/db";
 import { golfKitFetch } from "@/lib/golfkit-client-auth";
 import {
@@ -74,8 +75,12 @@ export default function SwingPage() {
   const [club, setClub] = useState("7 Iron");
   const [handedness, setHandedness] = useState<"right" | "left">("right");
   const [view, setView] = useState<"down_the_line" | "face_on">("down_the_line");
-  const [includeShotTracer, setIncludeShotTracer] = useState(true);
+  const [includeShotTracer, setIncludeShotTracer] = useState(false);
   const [consentConfirmed, setConsentConfirmed] = useState(false);
+  const pricing = useMemo(
+    () => getSwingPricingEstimate(includeShotTracer && view === "down_the_line"),
+    [includeShotTracer, view],
+  );
 
   const [analyzing, setAnalyzing] = useState(false);
   const [pipelineStage, setPipelineStage] = useState<string | null>(null);
@@ -560,7 +565,10 @@ export default function SwingPage() {
             checked={includeShotTracer}
             onChange={(e) => setIncludeShotTracer(e.target.checked)}
           />
-          Request Shot Tracer overlay (down-the-line outdoor shots)
+          <span>
+            Request Shot Tracer overlay (down-the-line outdoor shots · +${pricing.shotTracerUsd.toFixed(2)}
+            {pricing.isPostJan2027 ? "" : " → $0.10 on Jan 11, 2027"})
+          </span>
         </label>
 
         <label
@@ -578,7 +586,13 @@ export default function SwingPage() {
             className="mt-0.5"
           />
           <span>
-            <strong>Upload Consent (GolfKit Terms):</strong> I consent to uploading this video for 3D swing analysis ($0.001 + $0.05 per submitted analysis). GolfKit retains uploaded swing videos and results and may use them to improve its models.
+            <strong>Upload Consent (GolfKit Terms):</strong> I consent to uploading this video for 3D swing analysis (~${pricing.totalUsd.toFixed(3)} estimated). GolfKit retains uploaded swing videos and results and may use them to improve its models.
+            {!pricing.isPostJan2027 && (
+              <>
+                {" "}
+                <em>Note: GolfKit pricing rises to $0.50/swing + $0.10/shot tracer on Jan 11, 2027 (00:00 UTC).</em>
+              </>
+            )}
           </span>
         </label>
 
@@ -593,7 +607,9 @@ export default function SwingPage() {
           ) : (
             <Upload className="h-4 w-4" />
           )}
-          {analyzing ? pipelineStage ?? "Analyzing..." : "Run GolfKit Swing Analysis"}
+          {analyzing
+            ? pipelineStage ?? "Analyzing..."
+            : `Run GolfKit Swing Analysis (~$${pricing.totalUsd.toFixed(2)})`}
         </button>
 
         {error && (

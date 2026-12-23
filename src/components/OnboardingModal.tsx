@@ -219,7 +219,7 @@ export function OnboardingModal() {
                   </div>
                   <ul className="list-disc pl-4 space-y-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
                     <li>Search ~33,000 golf courses worldwide</li>
-                    <li>Download 24h offline hole &amp; 3D green packs</li>
+                    <li>Download offline GPS &amp; scorecard packs (12mo) + 24h 3D greens</li>
                     <li>AI swing video analysis &amp; shot tracer</li>
                   </ul>
                 </div>
@@ -433,7 +433,7 @@ export function OnboardingModal() {
                 <div>
                   <div className="font-extrabold">1. Pre-Round (Courses)</div>
                   <p className="mt-0.5" style={{ color: "var(--text-muted)" }}>
-                    Search your course, pick your tee box, and download an 18-hole offline pack (expires automatically after 24 hours to comply with GolfKit terms).
+                    Search your course, pick your tee box, and download an offline pack (GPS &amp; scorecards retained up to 12 months; real-time 3D greens &amp; elevation expire after 24 hours).
                   </p>
                 </div>
               </div>

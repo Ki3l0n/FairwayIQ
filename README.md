@@ -108,7 +108,7 @@ FairwayIQ is pre-configured for Cloudflare Workers via **vinext** (`cloudflare.c
 | `npm run build` | Build Next.js production bundle. |
 | `npm run build:vinext` | Build Cloudflare Workers production bundle. |
 | `npm run typecheck` | Run TypeScript check (`tsc --noEmit`). |
-| `npm test` | Run unit tests via `node:test` (24 tests, mocked fetch). |
+| `npm test` | Run unit tests via `node:test` (26 tests, mocked fetch). |
 | `npm run verify` | Check GolfKit catalog reachability + free auth check (`list_feedback`). |
 | `npm run verify -- --balance` | Same as above, plus check prepaid balance ($0.001). |
 | `npm run demo [query]` | Search courses via `search_courses` ($0.001). |
@@ -116,7 +116,7 @@ FairwayIQ is pre-configured for Cloudflare Workers via **vinext** (`cloudflare.c
 
 ## Compliance & Offline Storage
 
-- **24-hour course pack auto-purge**: Real-time GolfKit course/hole/green data is cached in IndexedDB (`Dexie.js`, database `FairwayIQDB`) with `downloadedAt` and `expiresAt = downloadedAt + 24h`. Expired packs are automatically purged on launch and every 5 minutes.
+- **Two-tier course pack retention**: Scorecard Data & OSM Course Shapes (tees, greens, centerlines, bunkers, water) stay cached in IndexedDB (`Dexie.js`, database `FairwayIQDB`) up to **12 months** per GolfKit Terms §5.6 (*Retained Data*). Real-time elevation & 3D green grids are automatically stripped after **24 hours** (§5.1a) and can be refreshed on demand.
 - **Service Worker (`public/sw.js`)**: Precaches the app shell and static assets so the app loads offline, while explicitly bypassing `/api/*` so GolfKit's 24-hour caching rules are enforced strictly in IndexedDB.
 - **Permanent user data**: Your logged shots, TrackMan sessions, swing analyses, 18Birdies round history, bag clubs, and manual green notes are stored locally on your device and never auto-deleted.
 - **Attributions**: Displayed via `AttributionFooter` (`© OpenStreetMap contributors`, `elevationAttribution`, and `© Mapbox © OpenStreetMap` + "Improve this map" link when map imagery is shown).

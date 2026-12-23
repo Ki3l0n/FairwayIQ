@@ -9,8 +9,14 @@ import type {
   SwingAnalysisRecord,
   TrackManSession,
 } from "./types.ts";
+import {
+  applyCoursePackRetentionPolicy,
+  REALTIME_OVERLAY_TTL_MS,
+  RETAINED_COURSE_TTL_MS,
+} from "./course-cache";
 
-export const COURSE_PACK_TTL_MS = 24 * 60 * 60 * 1000;
+export { REALTIME_OVERLAY_TTL_MS, RETAINED_COURSE_TTL_MS };
+export const COURSE_PACK_TTL_MS = REALTIME_OVERLAY_TTL_MS;
 
 export class FairwayIQDB extends Dexie {
   coursePacks!: EntityTable<CoursePack, "courseId">;
@@ -56,24 +62,34 @@ export const db =
       }));
 
 /**
- * Enforces GolfKit's 24-hour session cache rule for real-time course/hole/green packs.
+ * Enforces GolfKit's two-tier retention policy:
+ * - Scorecards & OSM Course Shapes: kept up to 12 months (§5.6 Retained Data).
+ * - Real-time Elevation & 3D Green Grids: stripped after 24 hours (§5.1a).
  * Never deletes user-owned data (onCourseShots, trackmanSessions, swingAnalyses, importedRounds, myBagClubs, manualGreenNotes).
  */
 export async function purgeExpiredCoursePacks(now: number = Date.now()): Promise<number> {
   if (typeof window === "undefined") return 0;
   const database = getDb();
   const packs = await database.coursePacks.toArray();
-  const expiredIds = packs
-    .filter(
-      (pack) =>
-        pack.expiresAt <= now || pack.downloadedAt + COURSE_PACK_TTL_MS <= now,
-    )
-    .map((pack) => pack.courseId);
+  const deletedIds: string[] = [];
+  const strippedPacks: CoursePack[] = [];
 
-  if (expiredIds.length > 0) {
-    await database.coursePacks.bulkDelete(expiredIds);
+  for (const pack of packs) {
+    const result = applyCoursePackRetentionPolicy(pack, now);
+    if (result.action === "delete") {
+      deletedIds.push(pack.courseId);
+    } else if (result.action === "strip_realtime") {
+      strippedPacks.push(result.pack);
+    }
   }
-  return expiredIds.length;
+
+  if (deletedIds.length > 0) {
+    await database.coursePacks.bulkDelete(deletedIds);
+  }
+  if (strippedPacks.length > 0) {
+    await database.coursePacks.bulkPut(strippedPacks);
+  }
+  return deletedIds.length + strippedPacks.length;
 }
 
 export const DEFAULT_BAG_CLUBS: MyBagClub[] = [

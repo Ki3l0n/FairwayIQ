@@ -6,6 +6,13 @@ import {
   haversineMetres,
   nearestPolygonPoint,
 } from "../src/lib/geo.ts";
+import {
+  applyCoursePackRetentionPolicy,
+  getSwingPricingEstimate,
+  REALTIME_OVERLAY_TTL_MS,
+  RETAINED_COURSE_TTL_MS,
+  SWING_PRICE_CHANGE_UTC_MS,
+} from "../src/lib/course-cache.ts";
 import { computePuttRead } from "../src/lib/green-math.ts";
 import {
   computeStaticLengthAndLie,
@@ -624,5 +631,77 @@ describe("BYOK GolfKit API key helpers", () => {
 
     assert.equal(resolveGolfKitApiKey(reqEmpty, undefined), null);
     assert.equal(resolveGolfKitApiKey(reqEmpty, "gk_live_your_key_here"), null);
+  });
+});
+
+describe("two-tier course cache retention and swing pricing", () => {
+  it("keeps full pack within 24h, strips only 3D/elevation after 24h, deletes after 12 months", () => {
+    const t0 = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const pack = {
+      courseId: "c-100",
+      courseName: "Test Links",
+      location: "Dublin, IE",
+      teeName: "White",
+      holesCount: 1,
+      downloadedAt: t0,
+      expiresAt: t0 + RETAINED_COURSE_TTL_MS,
+      retainedExpiresAt: t0 + RETAINED_COURSE_TTL_MS,
+      realtimeExpiresAt: t0 + REALTIME_OVERLAY_TTL_MS,
+      hasRealtimeOverlays: true,
+      holes: [
+        {
+          holeNumber: 1,
+          par: 4,
+          tee: { lat: 53.1, lng: -6.1 },
+          green: { front: null, center: { lat: 53.103, lng: -6.1 }, back: null },
+          centerline: [],
+          coverage: { elevation: true, green: true, bunkers: 1, water: 0 },
+          bunkers: [{ id: "b1", kind: "bunker" as const, penalty: null, coordinates: [] }],
+          water: [],
+          greenSlope: { overallSlopePct: 2.5 },
+          elevation: { profile: [{ distanceM: 0, elevationM: 10 }] },
+        },
+      ],
+      scorecard: [{ hole: 1, par: 4, metres: 360 }],
+      attributions: ["© OpenStreetMap contributors"],
+      elevationAttribution: "USGS",
+    };
+
+    const at12h = applyCoursePackRetentionPolicy(pack, t0 + 12 * 3600_000);
+    assert.equal(at12h.action, "keep");
+
+    const at36h = applyCoursePackRetentionPolicy(pack, t0 + 36 * 3600_000);
+    assert.equal(at36h.action, "strip_realtime");
+    if (at36h.action === "strip_realtime") {
+      assert.equal(at36h.pack.hasRealtimeOverlays, false);
+      assert.equal(at36h.pack.realtimeExpiresAt, undefined);
+      assert.equal(at36h.pack.holes[0].greenSlope, undefined);
+      assert.equal(at36h.pack.holes[0].elevation, undefined);
+      assert.equal(at36h.pack.elevationAttribution, undefined);
+      assert.equal(at36h.pack.holes[0].bunkers.length, 1);
+      assert.equal(at36h.pack.scorecard[0].metres, 360);
+    }
+
+    const at13mo = applyCoursePackRetentionPolicy(
+      pack,
+      t0 + RETAINED_COURSE_TTL_MS + 10_000,
+    );
+    assert.equal(at13mo.action, "delete");
+  });
+
+  it("calculates pre- and post-Jan 11 2027 UTC swing analysis pricing", () => {
+    const preNoTracer = getSwingPricingEstimate(false, SWING_PRICE_CHANGE_UTC_MS - 1000);
+    assert.equal(preNoTracer.isPostJan2027, false);
+    assert.equal(preNoTracer.totalUsd, 0.051);
+
+    const preWithTracer = getSwingPricingEstimate(true, SWING_PRICE_CHANGE_UTC_MS - 1000);
+    assert.equal(preWithTracer.totalUsd, 0.061);
+
+    const postNoTracer = getSwingPricingEstimate(false, SWING_PRICE_CHANGE_UTC_MS);
+    assert.equal(postNoTracer.isPostJan2027, true);
+    assert.equal(postNoTracer.totalUsd, 0.501);
+
+    const postWithTracer = getSwingPricingEstimate(true, SWING_PRICE_CHANGE_UTC_MS);
+    assert.equal(postWithTracer.totalUsd, 0.601);
   });
 });
