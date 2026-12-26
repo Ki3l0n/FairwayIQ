@@ -203,7 +203,7 @@ export function OnboardingModal() {
                   </div>
                   <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
                     <li>Garmin R10, TrackMan, Rapsodo &amp; Mevo+ CSV/OCR</li>
-                    <li>Garmin Golf, 18Birdies &amp; Golf Pad round imports</li>
+                    <li>Scorecard photo OCR, Garmin, 18Birdies &amp; Golf Pad</li>
                     <li>Club Fitting &amp; Trade-In Lab (Beta)</li>
                     <li>Live GPS &amp; 3D green reader once cached</li>
                   </ul>

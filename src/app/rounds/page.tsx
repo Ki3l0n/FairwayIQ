@@ -2,16 +2,20 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import {
+  Camera,
   Check,
+  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
   FileJson,
+  Loader2,
+  Plus,
   Save,
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSettings } from "@/components/SettingsContext";
 import { getDb } from "@/lib/db";
 import {
@@ -23,13 +27,193 @@ import {
   parseGarminGolfJson,
   parseGolfRoundsCsv,
 } from "@/lib/importers/golf-platforms";
+import {
+  scorecardExtractionToRound,
+  type ScorecardOcrExtraction,
+  type ScorecardOcrHole,
+} from "@/lib/importers/scorecard-ocr";
 import type { ActiveRound, ImportedRound, ImportedRoundHole } from "@/lib/types";
+
+async function resizeImageToDataUrl(file: File, maxWidth = 1280): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Could not initialize image canvas.");
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.86));
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error(`Could not load image ${file.name}.`));
+    };
+    img.src = url;
+  });
+}
 
 export default function RoundsPage() {
   const { unit } = useSettings();
+  const [importTab, setImportTab] = useState<"photo" | "file">("photo");
   const [importMsg, setImportMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [csvUnitOverride, setCsvUnitOverride] = useState<"auto" | "yd" | "m">("auto");
   const [copied, setCopied] = useState(false);
+
+  const [scorecardFiles, setScorecardFiles] = useState<File[]>([]);
+  const [scorecardPreviews, setScorecardPreviews] = useState<string[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [ocrExtraction, setOcrExtraction] = useState<
+    (ScorecardOcrExtraction & { duplicatesMerged?: number }) | null
+  >(null);
+  const [ocrCourseName, setOcrCourseName] = useState("");
+  const [ocrDate, setOcrDate] = useState("");
+
+  useEffect(() => {
+    return () => {
+      scorecardPreviews.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [scorecardPreviews]);
+
+  const handleSelectScorecardImages = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []).slice(0, 4);
+    if (files.length === 0) return;
+    scorecardPreviews.forEach((u) => URL.revokeObjectURL(u));
+    setScorecardFiles(files);
+    setScorecardPreviews(files.map((f) => URL.createObjectURL(f)));
+    setOcrExtraction(null);
+    setImportMsg(null);
+    e.target.value = "";
+  };
+
+  const handleReadScorecard = async () => {
+    if (scorecardFiles.length === 0) return;
+    setScanning(true);
+    setImportMsg(null);
+    try {
+      const dataUrls = await Promise.all(
+        scorecardFiles.map((f) => resizeImageToDataUrl(f, 1280)),
+      );
+      const res = await fetch("/api/rounds/import-scorecard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ images: dataUrls }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          `${json.error ?? "Scorecard scan failed."} ${json.hint ?? ""}`.trim(),
+        );
+      }
+      const next = json as ScorecardOcrExtraction & { duplicatesMerged?: number };
+      setOcrExtraction(next);
+      setOcrCourseName(next.courseName ?? "");
+      setOcrDate(next.date ?? new Date().toISOString().slice(0, 10));
+      const mergedText =
+        next.duplicatesMerged && next.duplicatesMerged > 0
+          ? ` (${next.duplicatesMerged} overlapping hole(s) merged)`
+          : "";
+      setImportMsg({
+        type: "ok",
+        text: `Read ${next.holes.length} hole(s)${mergedText}. Review and adjust below before saving.`,
+      });
+    } catch (err) {
+      setImportMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not read scorecard image(s).",
+      });
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const updateOcrHole = (holeNum: number, patch: Partial<ScorecardOcrHole>) => {
+    setOcrExtraction((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        holes: prev.holes.map((h) => (h.hole === holeNum ? { ...h, ...patch } : h)),
+      };
+    });
+  };
+
+  const removeOcrHole = (holeNum: number) => {
+    setOcrExtraction((prev) => {
+      if (!prev) return prev;
+      return { ...prev, holes: prev.holes.filter((h) => h.hole !== holeNum) };
+    });
+  };
+
+  const addOcrHole = () => {
+    setOcrExtraction((prev) => {
+      if (!prev) return prev;
+      const existing = new Set(prev.holes.map((h) => h.hole));
+      let nextHole = 1;
+      while (existing.has(nextHole) && nextHole <= 18) nextHole += 1;
+      if (nextHole > 18) return prev;
+      const nextHoles = [
+        ...prev.holes,
+        { hole: nextHole, par: 4, score: 4 },
+      ].sort((a, b) => a.hole - b.hole);
+      return { ...prev, holes: nextHoles };
+    });
+  };
+
+  const handleSaveOcrRound = async () => {
+    if (!ocrExtraction) return;
+    const round = scorecardExtractionToRound(ocrExtraction, {
+      courseName: ocrCourseName,
+      date: ocrDate,
+    });
+    if (round.totalScore <= 0) {
+      setImportMsg({
+        type: "err",
+        text: "Add at least one hole score before saving.",
+      });
+      return;
+    }
+    await getDb().importedRounds.put(round);
+    setImportMsg({
+      type: "ok",
+      text: `Saved "${round.courseName}" (${round.holesPlayed} holes, gross ${round.totalScore}) to history.`,
+    });
+    setOcrExtraction(null);
+    setScorecardFiles([]);
+    scorecardPreviews.forEach((u) => URL.revokeObjectURL(u));
+    setScorecardPreviews([]);
+  };
+
+  const ocrSummary = useMemo(() => {
+    if (!ocrExtraction) return null;
+    const holes = ocrExtraction.holes;
+    const gross =
+      holes.length > 0
+        ? holes.reduce((s, h) => s + h.score, 0)
+        : (ocrExtraction.totalScore ?? 0);
+    const par =
+      holes.length > 0
+        ? holes.reduce((s, h) => s + h.par, 0)
+        : (ocrExtraction.totalPar ?? 72);
+    const putts = holes.some((h) => h.putts !== undefined)
+      ? holes.reduce((s, h) => s + (h.putts ?? 0), 0)
+      : ocrExtraction.totalPutts;
+    const firChance = holes.filter((h) => h.par > 3 && h.fir && h.fir !== "na").length;
+    const firHit = holes.filter((h) => h.par > 3 && h.fir === "hit").length;
+    const girChance = holes.filter((h) => h.gir !== undefined).length;
+    const girHit = holes.filter((h) => h.gir === true).length;
+    return { gross, par, delta: gross - par, putts, firHit, firChance, girHit, girChance };
+  }, [ocrExtraction]);
 
   const activeRound = useLiveQuery(async () => {
     const all = await getDb().activeRounds.orderBy("startedAt").reverse().toArray();
@@ -476,10 +660,10 @@ export default function RoundsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-extrabold">
-              Import Rounds &amp; Shots
+              Add / Import Round Results
             </h2>
             <p className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-              Garmin Golf · 18Birdies · Golf Pad · Shot/Round CSV
+              Scorecard photo / app screenshot · Garmin · 18Birdies · Golf Pad · CSV
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -504,80 +688,386 @@ export default function RoundsPage() {
           </div>
         </div>
 
-        <label
-          className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-4 text-center text-sm font-bold"
-          style={{
-            backgroundColor: "var(--surface-muted)",
-            borderColor: "var(--border)",
-          }}
-        >
-          <FileJson className="h-5 w-5" style={{ color: "var(--primary)" }} />
-          <span>Choose Export File(s) (.json or .csv)</span>
-          <span className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>
-            Select multiple files at once (e.g. Garmin Golf-SCORECARD.json + Golf-SHOT.json)
-          </span>
-          <input
-            type="file"
-            accept="application/json,.json,text/csv,.csv"
-            multiple
-            onChange={(e) => void handleImportFile(e)}
-            className="hidden"
-          />
-        </label>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-bold" style={{ color: "var(--text-muted)" }}>
-            CSV Shot Distance Unit
-          </span>
-          <select
-            value={csvUnitOverride}
-            onChange={(e) => setCsvUnitOverride(e.target.value as "auto" | "yd" | "m")}
-            className="h-9 rounded-lg border px-2 font-bold"
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setImportTab("photo")}
+            className="caddie-btn-secondary px-2 text-xs cursor-pointer"
             style={{
-              backgroundColor: "var(--bg)",
-              borderColor: "var(--border)",
-              color: "var(--text)",
+              backgroundColor: importTab === "photo" ? "var(--primary)" : "var(--surface-muted)",
+              color: importTab === "photo" ? "var(--primary-text)" : "var(--text)",
             }}
           >
-            <option value="auto">Auto-detect</option>
-            <option value="yd">Yards</option>
-            <option value="m">Metres</option>
-          </select>
+            <Camera className="h-4 w-4 shrink-0" />
+            <span>Scorecard Photo</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportTab("file")}
+            className="caddie-btn-secondary px-2 text-xs cursor-pointer"
+            style={{
+              backgroundColor: importTab === "file" ? "var(--primary)" : "var(--surface-muted)",
+              color: importTab === "file" ? "var(--primary-text)" : "var(--text)",
+            }}
+          >
+            <FileJson className="h-4 w-4 shrink-0" />
+            <span>File (JSON / CSV)</span>
+          </button>
         </div>
 
-        <details
-          className="rounded-xl border p-3 text-xs"
-          style={{ backgroundColor: "var(--bg)", borderColor: "var(--border)" }}
-        >
-          <summary className="cursor-pointer font-extrabold">
-            How to export from Garmin, 18Birdies, Golf Pad &amp; other apps
-          </summary>
-          <ul className="mt-2 list-disc space-y-1.5 pl-4 leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            <li>
-              <strong>Garmin Golf:</strong> Request your archive at{" "}
-              <a
-                href="https://www.garmin.com/en-US/account/datamanagement/exportdata/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-0.5 font-bold underline"
-                style={{ color: "var(--primary)" }}
+        {importTab === "photo" ? (
+          <div className="space-y-3">
+            <label
+              className="flex min-h-[104px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center"
+              style={{
+                backgroundColor: "var(--surface-muted)",
+                borderColor: "var(--border)",
+              }}
+            >
+              <Camera className="mb-1.5 h-6 w-6" style={{ color: "var(--primary)" }} />
+              <span className="text-sm font-extrabold">
+                {scorecardFiles.length > 0
+                  ? `${scorecardFiles.length} image(s) selected`
+                  : "Upload Scorecard Photo or App Screenshot"}
+              </span>
+              <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+                Works with paper cards or any golf app (up to 4 images — Front 9 + Back 9 merge automatically)
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleSelectScorecardImages}
+                className="hidden"
+              />
+            </label>
+
+            {scorecardPreviews.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {scorecardPreviews.map((src, i) => (
+                  <img
+                    key={src}
+                    src={src}
+                    alt={`Scorecard ${i + 1}`}
+                    className="h-24 w-auto shrink-0 rounded-lg border object-cover"
+                    style={{ borderColor: "var(--border)" }}
+                  />
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={scanning || scorecardFiles.length === 0}
+              onClick={() => void handleReadScorecard()}
+              className="caddie-btn-primary w-full text-sm cursor-pointer"
+            >
+              {scanning ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Reading Scorecard with Workers AI...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4" />
+                  Read Scorecard{scorecardFiles.length > 0 ? ` (${scorecardFiles.length})` : ""}
+                </>
+              )}
+            </button>
+
+            {ocrExtraction && ocrSummary && (
+              <div
+                className="rounded-xl border p-3 space-y-3"
+                style={{ backgroundColor: "var(--bg)", borderColor: "var(--primary)" }}
               >
-                Garmin Data Management
-                <ExternalLink className="h-3 w-3" />
-              </a>{" "}
-              and upload <code>Golf-SCORECARD.json</code> / <code>Golf-SHOT.json</code> from <code>DI_CONNECT</code>.
-            </li>
-            <li>
-              <strong>18Birdies:</strong> Settings → Account → Request My Data → upload <code>18Birdies_archive.json</code>.
-            </li>
-            <li>
-              <strong>Golf Pad:</strong> Web dashboard → Rounds / Shots → <em>Export to CSV</em>.
-            </li>
-            <li>
-              <strong>Arccos / Shot Scope / Golfshot / TheGrint:</strong> These apps do not offer public consumer APIs or direct bulk JSON exports yet — if you obtain a CSV report, drop it here and we&apos;ll parse it automatically.
-            </li>
-          </ul>
-        </details>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-extrabold">Review Extracted Scorecard</div>
+                  <div className="flex flex-wrap gap-1.5 text-[11px] font-bold tabular-nums">
+                    <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: "var(--surface-muted)" }}>
+                      Gross {ocrSummary.gross} ({ocrSummary.delta >= 0 ? `+${ocrSummary.delta}` : ocrSummary.delta})
+                    </span>
+                    <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: "var(--surface-muted)" }}>
+                      Par {ocrSummary.par}
+                    </span>
+                    {ocrSummary.putts !== undefined && (
+                      <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: "var(--surface-muted)" }}>
+                        {ocrSummary.putts} putts
+                      </span>
+                    )}
+                    {ocrSummary.firChance > 0 && (
+                      <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: "var(--surface-muted)" }}>
+                        FIR {ocrSummary.firHit}/{ocrSummary.firChance}
+                      </span>
+                    )}
+                    {ocrSummary.girChance > 0 && (
+                      <span className="rounded-full px-2 py-0.5" style={{ backgroundColor: "var(--surface-muted)" }}>
+                        GIR {ocrSummary.girHit}/{ocrSummary.girChance}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2 text-xs">
+                  <label className="space-y-1 font-bold">
+                    <span style={{ color: "var(--text-muted)" }}>Course Name</span>
+                    <input
+                      type="text"
+                      value={ocrCourseName}
+                      onChange={(e) => setOcrCourseName(e.target.value)}
+                      placeholder="e.g. Royal Dublin"
+                      className="h-9 w-full rounded-lg border px-2.5 font-semibold"
+                      style={{
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
+                        color: "var(--text)",
+                      }}
+                    />
+                  </label>
+                  <label className="space-y-1 font-bold">
+                    <span style={{ color: "var(--text-muted)" }}>Date</span>
+                    <input
+                      type="text"
+                      value={ocrDate}
+                      onChange={(e) => setOcrDate(e.target.value)}
+                      placeholder="YYYY-MM-DD"
+                      className="h-9 w-full rounded-lg border px-2.5 font-semibold"
+                      style={{
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
+                        color: "var(--text)",
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[500px] text-left text-xs tabular-nums">
+                    <thead>
+                      <tr className="border-b" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
+                        <th className="py-1.5 pr-2 font-bold">Hole</th>
+                        <th className="py-1.5 pr-2 font-bold">Par</th>
+                        <th className="py-1.5 pr-2 font-bold">Gross</th>
+                        <th className="py-1.5 pr-2 font-bold">Putts</th>
+                        <th className="py-1.5 pr-2 font-bold">FIR</th>
+                        <th className="py-1.5 pr-2 font-bold">GIR</th>
+                        <th className="py-1.5"></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ocrExtraction.holes.map((h) => (
+                        <tr key={h.hole} className="border-b last:border-b-0" style={{ borderColor: "var(--border)" }}>
+                          <td className="py-1.5 pr-2 font-extrabold">{h.hole}</td>
+                          <td className="py-1.5 pr-2">
+                            <select
+                              value={h.par}
+                              onChange={(e) =>
+                                updateOcrHole(h.hole, { par: Number(e.target.value) })
+                              }
+                              className="h-8 rounded border px-1 font-bold"
+                              style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+                            >
+                              <option value={3}>3</option>
+                              <option value={4}>4</option>
+                              <option value={5}>5</option>
+                            </select>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <input
+                              type="number"
+                              min={1}
+                              max={15}
+                              value={h.score}
+                              onChange={(e) =>
+                                updateOcrHole(h.hole, {
+                                  score: Math.max(1, Math.min(15, Number.parseInt(e.target.value, 10) || h.par)),
+                                })
+                              }
+                              className="h-8 w-14 rounded border px-1.5 font-bold"
+                              style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+                            />
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <input
+                              type="number"
+                              min={0}
+                              max={10}
+                              value={h.putts ?? ""}
+                              placeholder="—"
+                              onChange={(e) =>
+                                updateOcrHole(h.hole, {
+                                  putts: e.target.value === ""
+                                    ? undefined
+                                    : Math.max(0, Math.min(10, Number.parseInt(e.target.value, 10) || 0)),
+                                })
+                              }
+                              className="h-8 w-14 rounded border px-1.5"
+                              style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+                            />
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const order: Array<ScorecardOcrHole["fir"]> = [
+                                  "hit",
+                                  "left",
+                                  "right",
+                                  "na",
+                                  undefined,
+                                ];
+                                const nextFir =
+                                  order[(order.indexOf(h.fir) + 1) % order.length];
+                                updateOcrHole(h.hole, { fir: nextFir });
+                              }}
+                              className="rounded border px-2 py-1 text-[11px] font-bold cursor-pointer uppercase"
+                              style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+                            >
+                              {h.fir ?? "—"}
+                            </button>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateOcrHole(h.hole, {
+                                  gir: h.gir === true ? false : h.gir === false ? undefined : true,
+                                })
+                              }
+                              className="rounded border px-2 py-1 text-[11px] font-bold cursor-pointer"
+                              style={{
+                                backgroundColor: h.gir ? "var(--ok-bg)" : "var(--surface)",
+                                borderColor: h.gir ? "var(--ok)" : "var(--border)",
+                                color: h.gir ? "var(--ok)" : "var(--text)",
+                              }}
+                            >
+                              {h.gir === true ? "Y" : h.gir === false ? "N" : "—"}
+                            </button>
+                          </td>
+                          <td className="py-1.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => removeOcrHole(h.hole)}
+                              className="rounded p-1 cursor-pointer"
+                              style={{ color: "var(--danger)" }}
+                              aria-label={`Remove hole ${h.hole}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveOcrRound()}
+                    className="caddie-btn-primary px-4 text-xs cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Save Round to History
+                  </button>
+                  {ocrExtraction.holes.length < 18 && (
+                    <button
+                      type="button"
+                      onClick={addOcrHole}
+                      className="caddie-btn-secondary px-3 min-h-[44px] text-xs cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Add Hole
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setOcrExtraction(null)}
+                    className="caddie-btn-secondary px-3 min-h-[44px] text-xs cursor-pointer"
+                  >
+                    Discard
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <label
+              className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-4 text-center text-sm font-bold"
+              style={{
+                backgroundColor: "var(--surface-muted)",
+                borderColor: "var(--border)",
+              }}
+            >
+              <FileJson className="h-5 w-5" style={{ color: "var(--primary)" }} />
+              <span>Choose Export File(s) (.json or .csv)</span>
+              <span className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>
+                Select multiple files at once (e.g. Garmin Golf-SCORECARD.json + Golf-SHOT.json)
+              </span>
+              <input
+                type="file"
+                accept="application/json,.json,text/csv,.csv"
+                multiple
+                onChange={(e) => void handleImportFile(e)}
+                className="hidden"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold" style={{ color: "var(--text-muted)" }}>
+                CSV Shot Distance Unit
+              </span>
+              <select
+                value={csvUnitOverride}
+                onChange={(e) => setCsvUnitOverride(e.target.value as "auto" | "yd" | "m")}
+                className="h-9 rounded-lg border px-2 font-bold"
+                style={{
+                  backgroundColor: "var(--bg)",
+                  borderColor: "var(--border)",
+                  color: "var(--text)",
+                }}
+              >
+                <option value="auto">Auto-detect</option>
+                <option value="yd">Yards</option>
+                <option value="m">Metres</option>
+              </select>
+            </div>
+
+            <details
+              className="rounded-xl border p-3 text-xs"
+              style={{ backgroundColor: "var(--bg)", borderColor: "var(--border)" }}
+            >
+              <summary className="cursor-pointer font-extrabold">
+                How to export from Garmin, 18Birdies, Golf Pad &amp; other apps
+              </summary>
+              <ul className="mt-2 list-disc space-y-1.5 pl-4 leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                <li>
+                  <strong>Garmin Golf:</strong> Request your archive at{" "}
+                  <a
+                    href="https://www.garmin.com/en-US/account/datamanagement/exportdata/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-0.5 font-bold underline"
+                    style={{ color: "var(--primary)" }}
+                  >
+                    Garmin Data Management
+                    <ExternalLink className="h-3 w-3" />
+                  </a>{" "}
+                  and upload <code>Golf-SCORECARD.json</code> / <code>Golf-SHOT.json</code> from <code>DI_CONNECT</code>.
+                </li>
+                <li>
+                  <strong>18Birdies:</strong> Settings → Account → Request My Data → upload <code>18Birdies_archive.json</code>.
+                </li>
+                <li>
+                  <strong>Golf Pad:</strong> Web dashboard → Rounds / Shots → <em>Export to CSV</em>.
+                </li>
+                <li>
+                  <strong>Arccos / Shot Scope / Golfshot / TheGrint:</strong> These apps do not offer public consumer APIs or direct bulk JSON exports yet — use the <strong>Scorecard Photo</strong> tab or drop a CSV report here.
+                </li>
+              </ul>
+            </details>
+          </div>
+        )}
 
         {importMsg && (
           <div

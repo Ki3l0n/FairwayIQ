@@ -18,6 +18,11 @@ import {
   parseGarminGolfJson,
   parseGolfRoundsCsv,
 } from "../src/lib/importers/golf-platforms.ts";
+import {
+  mergeScorecardExtractions,
+  parseScorecardVisionJson,
+  scorecardExtractionToRound,
+} from "../src/lib/importers/scorecard-ocr.ts";
 import { parseLaunchMonitorCsv } from "../src/lib/importers/launch-monitors.ts";
 import { computePuttRead } from "../src/lib/green-math.ts";
 import {
@@ -804,5 +809,47 @@ describe("Garmin Golf, Golf Pad, and multi-launch-monitor importers", () => {
     assert.equal(shotRes.shots[0].club, "7 Iron");
     assert.equal(shotRes.shots[0].actualDistanceM, 142);
     assert.equal(shotRes.shots[0].missDirection, "left");
+  });
+
+  it("parses, merges, and converts scorecard OCR extractions into ImportedRound", () => {
+    const front9 = parseScorecardVisionJson(
+      "```json\n" +
+        JSON.stringify({
+          courseName: "Portmarnock Links",
+          date: "2026-12-22",
+          holes: [
+            { hole: 1, par: 4, score: 5, putts: 2, fir: "✓" },
+            { hole: 2, par: 3, score: 3, putts: 2, fir: "na" },
+            { hole: 9, par: 4, score: 5 },
+          ],
+        }) +
+        "\n```",
+    );
+
+    const back9 = parseScorecardVisionJson(
+      JSON.stringify({
+        holes: [
+          { hole: 9, par: 4, score: 5, putts: 2, fir: "L" },
+          { hole: 10, par: 5, score: 6, putts: 2, fir: "→" },
+        ],
+      }),
+    );
+
+    const merged = mergeScorecardExtractions([front9, back9]);
+    assert.equal(merged.duplicatesMerged, 1);
+    assert.equal(merged.holes.length, 4);
+    const h9 = merged.holes.find((h) => h.hole === 9);
+    assert.equal(h9?.putts, 2, "Richer duplicate hole record should win");
+    assert.equal(h9?.fir, "left");
+    assert.equal(merged.holes.find((h) => h.hole === 2)?.gir, true);
+
+    const round = scorecardExtractionToRound(merged);
+    assert.equal(round.source, "scorecard_ocr");
+    assert.equal(round.courseName, "Portmarnock Links");
+    assert.equal(round.totalScore, 19);
+    assert.equal(round.totalPar, 16);
+    assert.equal(round.totalPutts, 8);
+    assert.equal(round.firHit, 1);
+    assert.equal(round.firTotal, 3);
   });
 });

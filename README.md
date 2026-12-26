@@ -15,7 +15,7 @@
   - **Share URL & Launch Monitor CSV/JSON**: Import shared `trackmangolf.com` / `mytrackman.com` links (including PWA Web Share Target support), or upload CSV/JSON files from **Garmin Approach R10**, **Rapsodo MLM2PRO**, **FlightScope Mevo+**, **Foresight / SkyTrak**, and **TrackMan**.
   - **Range vs. On-Course Gapping**: Compare TrackMan carry/dispersion against real GPS on-course shot distances and manage your bag.
 - **Club Fitting & Trade-In Lab (`/fitting`, Beta)** — Fuses TrackMan range data, GPS on-course shots, 18Birdies round history, and AI swing analyses to compute static length/lie & shaft flex baselines, flag outdriven drivers or bunched irons, generate optional Workers AI Master Fitter reports, plan trade-in upgrades, and deep-link to Golfbidder, GolfClubs4Cash, 2nd Swing, and Callaway Pre-Owned.
-- **Multi-Platform Rounds & Shots Importer (`/rounds`)** — Import **Garmin Golf** (`DI_CONNECT` `Golf-SCORECARD.json` / `Golf-SHOT.json`), **18Birdies** archive JSON, **Golf Pad** CSV, and generic round/shot CSV files, export JSON backups, view career stats and per-hole averages, and copy a clean 18-hole summary for fast transcription into WHS / GHIN / Golf Ireland / 18Birdies.
+- **Multi-Platform Rounds & Scorecard OCR (`/rounds`)** — Snap/upload physical paper scorecards or screenshots from any golf app (AI OCR merges Front 9 + Back 9 with full 18-hole editing), import **Garmin Golf** (`DI_CONNECT` `Golf-SCORECARD.json` / `Golf-SHOT.json`), **18Birdies** archive JSON, **Golf Pad** CSV, and generic round/shot CSV files, export JSON backups, and copy a clean 18-hole summary for fast transcription into WHS / GHIN / Golf Ireland / 18Birdies.
 - **Outdoor-Ready UX** — Defaults to high-contrast **Sunlight Mode** (with one-tap Dark Mode toggle) and **Metres** (with global one-tap **M / YD** toggle).
 
 ## Prerequisites
@@ -97,7 +97,7 @@ FairwayIQ is pre-configured for Cloudflare Workers via **vinext** (`cloudflare.c
 | **`/swing`** | Swing video upload, TrackMan timestamp sync, GolfKit analysis | Analysis online; reports offline |
 | **`/range`** | TrackMan screenshot OCR, Share URL / CSV / JSON, gap dashboard | Dashboard **100% offline** |
 | **`/fitting`** | Club Fitting & Trade-In Lab (Beta), bag gapping, swap planner | Core fitting **100% offline**; AI report online |
-| **`/rounds`** | End-of-round transcription card & 18Birdies JSON archive import | **100% offline** |
+| **`/rounds`** | End-of-round card, Scorecard Photo OCR, Garmin / 18Birdies / Golf Pad / CSV | **100% offline** (except AI OCR scan) |
 
 ## Scripts
 
@@ -108,7 +108,7 @@ FairwayIQ is pre-configured for Cloudflare Workers via **vinext** (`cloudflare.c
 | `npm run build` | Build Next.js production bundle. |
 | `npm run build:vinext` | Build Cloudflare Workers production bundle. |
 | `npm run typecheck` | Run TypeScript check (`tsc --noEmit`). |
-| `npm test` | Run unit tests via `node:test` (29 tests, mocked fetch). |
+| `npm test` | Run unit tests via `node:test` (30 tests, mocked fetch). |
 | `npm run verify` | Check GolfKit catalog reachability + free auth check (`list_feedback`). |
 | `npm run verify -- --balance` | Same as above, plus check prepaid balance ($0.001). |
 | `npm run demo [query]` | Search courses via `search_courses` ($0.001). |

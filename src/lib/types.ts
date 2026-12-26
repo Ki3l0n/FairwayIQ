@@ -236,7 +236,7 @@ export interface ImportedRoundHole {
 
 export interface ImportedRound {
   id: string;
-  source: "18birdies" | "garmin" | "golfpad" | "csv" | "live";
+  source: "18birdies" | "garmin" | "golfpad" | "csv" | "scorecard_ocr" | "live";
   courseName: string;
   courseId?: string;
   playedAt: number;
