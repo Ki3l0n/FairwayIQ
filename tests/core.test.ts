@@ -13,6 +13,12 @@ import {
   RETAINED_COURSE_TTL_MS,
   SWING_PRICE_CHANGE_UTC_MS,
 } from "../src/lib/course-cache.ts";
+import {
+  detectGolfJsonPlatform,
+  parseGarminGolfJson,
+  parseGolfRoundsCsv,
+} from "../src/lib/importers/golf-platforms.ts";
+import { parseLaunchMonitorCsv } from "../src/lib/importers/launch-monitors.ts";
 import { computePuttRead } from "../src/lib/green-math.ts";
 import {
   computeStaticLengthAndLie,
@@ -703,5 +709,100 @@ describe("two-tier course cache retention and swing pricing", () => {
 
     const postWithTracer = getSwingPricingEstimate(true, SWING_PRICE_CHANGE_UTC_MS);
     assert.equal(postWithTracer.totalUsd, 0.601);
+  });
+});
+
+describe("Garmin Golf, Golf Pad, and multi-launch-monitor importers", () => {
+  it("parses Garmin Approach R10 semicolon CSV with European decimals and Rapsodo MLM2PRO CSV", () => {
+    const r10Csv = [
+      "Date/Time;Club Type;Club Speed;Attack Angle;Club Path;Club Face;Ball Speed;Launch Angle;Spin Rate;Carry Distance;Carry Deviation Distance;Total Distance;Spin Rate Type",
+      "2026-12-26T10:00:00Z;7-Iron;82,5;-3,2;1,4;0,5;114,2;18,1;6250;155,4;-4,2;164,8;Measured",
+    ].join("\n");
+
+    const r10 = parseLaunchMonitorCsv(r10Csv, { unitOverride: "yd" });
+    assert.equal(r10.source, "Garmin Approach R10");
+    assert.equal(r10.shots.length, 1);
+    assert.equal(r10.shots[0].club, "7 Iron");
+    assert.ok(r10.shots[0].carryM > 141 && r10.shots[0].carryM < 143);
+    assert.ok((r10.shots[0].sideM ?? 0) < 0);
+
+    const mlmCsv = [
+      "Club Type,Club Brand,Club Model,Carry Distance,Total Distance,Side Carry,Ball Speed,Club Speed,Launch Angle",
+      "DR,Callaway,Paradym,230,252,8.5,148,101,12.4",
+    ].join("\n");
+    const mlm = parseLaunchMonitorCsv(mlmCsv, { unitOverride: "yd" });
+    assert.equal(mlm.source, "Rapsodo MLM2PRO");
+    assert.equal(mlm.shots.length, 1);
+    assert.equal(mlm.shots[0].club, "Driver");
+    assert.ok(mlm.shots[0].carryM > 209 && mlm.shots[0].carryM < 212);
+  });
+
+  it("detects and parses Garmin Golf scorecardDetails JSON with holeShots and semicircle coords", () => {
+    const payload = {
+      scorecardDetails: [
+        {
+          scorecard: {
+            id: "g-123",
+            courseName: "Sample Parkland",
+            startTime: "2026-12-20T09:00:00Z",
+            playerHandicap: 18.4,
+            holes: [
+              {
+                number: 1,
+                strokes: 5,
+                putts: 2,
+                fairwayShotOutcome: "HIT",
+                shots: [
+                  {
+                    clubTypeId: 1,
+                    meters: 215,
+                    shotOrder: 1,
+                    startLat: 634343000,
+                    startLon: -74700000,
+                  },
+                ],
+              },
+              { number: 2, strokes: 3, putts: 2, fairwayShotOutcome: "NA" },
+            ],
+          },
+          course: { holePars: "434544345434544345" },
+        },
+      ],
+    };
+
+    assert.equal(detectGolfJsonPlatform(payload), "garmin");
+    const { rounds, shots } = parseGarminGolfJson(payload);
+    assert.equal(rounds.length, 1);
+    assert.equal(rounds[0].source, "garmin");
+    assert.equal(rounds[0].totalScore, 8);
+    assert.equal(rounds[0].totalPutts, 4);
+    assert.equal(rounds[0].firHit, 1);
+    assert.equal(rounds[0].girHit, 1);
+    assert.equal(shots.length, 1);
+    assert.equal(shots[0].club, "Driver");
+    assert.ok(shots[0].start.lat > 52 && shots[0].start.lat < 54);
+  });
+
+  it("parses Golf Pad round summary CSV and shot-by-shot CSV", () => {
+    const roundCsv = [
+      "Date,Course Name,Tee,Par,Score,Putts,Fairways Hit,Greens in Regulation,Handicap",
+      "2026-12-18,Coastal Links,White,72,91,34,7,6,19.2",
+    ].join("\n");
+    const roundRes = parseGolfRoundsCsv(roundCsv);
+    assert.equal(roundRes.platform, "golfpad");
+    assert.equal(roundRes.rounds.length, 1);
+    assert.equal(roundRes.rounds[0].totalScore, 91);
+    assert.equal(roundRes.rounds[0].totalPutts, 34);
+
+    const shotCsv = [
+      "Date,Course,Hole,Club,Distance (m),Miss",
+      "2026-12-18,Coastal Links,1,7 Iron,142,Left",
+      "2026-12-18,Coastal Links,1,Putter,8,Center",
+    ].join("\n");
+    const shotRes = parseGolfRoundsCsv(shotCsv);
+    assert.equal(shotRes.shots.length, 1);
+    assert.equal(shotRes.shots[0].club, "7 Iron");
+    assert.equal(shotRes.shots[0].actualDistanceM, 142);
+    assert.equal(shotRes.shots[0].missDirection, "left");
   });
 });

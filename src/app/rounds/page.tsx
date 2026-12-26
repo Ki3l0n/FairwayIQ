@@ -4,21 +4,31 @@ import { useLiveQuery } from "dexie-react-hooks";
 import {
   Check,
   Copy,
+  Download,
+  ExternalLink,
   FileJson,
   Save,
   Sparkles,
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useSettings } from "@/components/SettingsContext";
 import { getDb } from "@/lib/db";
 import {
   createSample18BirdiesExport,
   parse18BirdiesJson,
 } from "@/lib/importers/eighteen-birdies";
+import {
+  detectGolfJsonPlatform,
+  parseGarminGolfJson,
+  parseGolfRoundsCsv,
+} from "@/lib/importers/golf-platforms";
 import type { ActiveRound, ImportedRound, ImportedRoundHole } from "@/lib/types";
 
 export default function RoundsPage() {
+  const { unit } = useSettings();
   const [importMsg, setImportMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [csvUnitOverride, setCsvUnitOverride] = useState<"auto" | "yd" | "m">("auto");
   const [copied, setCopied] = useState(false);
 
   const activeRound = useLiveQuery(async () => {
@@ -36,34 +46,97 @@ export default function RoundsPage() {
   );
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     setImportMsg(null);
     try {
-      const text = await file.text();
-      const { rounds: parsedRounds, shots: parsedShots } = parse18BirdiesJson(text);
-      if (parsedRounds.length === 0) {
-        throw new Error("No valid rounds found in that JSON file.");
+      let totalRounds = 0;
+      let totalShots = 0;
+      const detectedSources = new Set<string>();
+
+      for (const file of files) {
+        const text = await file.text();
+        const isJson =
+          file.name.toLowerCase().endsWith(".json") ||
+          text.trim().startsWith("{") ||
+          text.trim().startsWith("[");
+
+        if (isJson) {
+          const parsedJson: unknown = JSON.parse(text);
+          const platform = detectGolfJsonPlatform(parsedJson);
+          if (platform === "garmin") {
+            const { rounds: r, shots: s } = parseGarminGolfJson(parsedJson);
+            if (r.length > 0) await getDb().importedRounds.bulkPut(r);
+            if (s.length > 0) await getDb().onCourseShots.bulkPut(s);
+            totalRounds += r.length;
+            totalShots += s.length;
+            if (r.length > 0 || s.length > 0) detectedSources.add("Garmin Golf");
+          } else {
+            const { rounds: r, shots: s } = parse18BirdiesJson(parsedJson);
+            if (r.length > 0) await getDb().importedRounds.bulkPut(r);
+            if (s.length > 0) await getDb().onCourseShots.bulkPut(s);
+            totalRounds += r.length;
+            totalShots += s.length;
+            if (r.length > 0 || s.length > 0) detectedSources.add("18Birdies");
+          }
+        } else {
+          const { platform, rounds: r, shots: s } = parseGolfRoundsCsv(text, {
+            unitOverride: csvUnitOverride,
+            fallbackUnit: unit,
+          });
+          if (r.length > 0) await getDb().importedRounds.bulkPut(r);
+          if (s.length > 0) await getDb().onCourseShots.bulkPut(s);
+          totalRounds += r.length;
+          totalShots += s.length;
+          if (r.length > 0 || s.length > 0) {
+            detectedSources.add(platform === "golfpad" ? "Golf Pad" : "CSV");
+          }
+        }
       }
-      await getDb().importedRounds.bulkPut(parsedRounds);
-      if (parsedShots.length > 0) {
-        await getDb().onCourseShots.bulkPut(parsedShots);
+
+      if (totalRounds === 0 && totalShots === 0) {
+        throw new Error(
+          "No valid rounds or shots found. Supported: Garmin Golf JSON, 18Birdies JSON, Golf Pad CSV, and generic round/shot CSV.",
+        );
       }
+
+      const sourceLabel = Array.from(detectedSources).join(" + ") || "export";
       setImportMsg({
         type: "ok",
-        text:
-          parsedShots.length > 0
-            ? `Imported ${parsedRounds.length} round(s) and ${parsedShots.length} GPS shot(s) from 18Birdies archive.`
-            : `Imported ${parsedRounds.length} round(s) from 18Birdies export.`,
+        text: `Imported ${totalRounds} round(s) and ${totalShots} shot(s) from ${sourceLabel}.`,
       });
     } catch (err) {
       setImportMsg({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to parse 18Birdies JSON.",
+        text: err instanceof Error ? err.message : "Failed to parse uploaded file(s).",
       });
     } finally {
       e.target.value = "";
     }
+  };
+
+  const handleExportBackup = async () => {
+    const db = getDb();
+    const [allRounds, allShots] = await Promise.all([
+      db.importedRounds.toArray(),
+      db.onCourseShots.toArray(),
+    ]);
+    const payload = JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        rounds: allRounds,
+        shots: allShots,
+      },
+      null,
+      2,
+    );
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `golf-rounds-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleLoadSample = async () => {
@@ -398,36 +471,113 @@ export default function RoundsPage() {
         )}
       </section>
 
-      {/* 18Birdies JSON Importer */}
+      {/* Multi-Platform Rounds & Shots Importer */}
       <section className="caddie-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-extrabold">18Birdies JSON Importer</h2>
-          <button
-            type="button"
-            onClick={() => void handleLoadSample()}
-            className="caddie-btn-secondary px-3 text-xs cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Load Sample Export
-          </button>
+          <div>
+            <h2 className="text-base font-extrabold">
+              Import Rounds &amp; Shots
+            </h2>
+            <p className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+              Garmin Golf · 18Birdies · Golf Pad · Shot/Round CSV
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleLoadSample()}
+              className="caddie-btn-secondary px-3 text-xs cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Sample
+            </button>
+            {rounds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleExportBackup()}
+                className="caddie-btn-secondary px-3 text-xs cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Backup
+              </button>
+            )}
+          </div>
         </div>
 
         <label
-          className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-sm font-bold"
+          className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-4 text-center text-sm font-bold"
           style={{
             backgroundColor: "var(--surface-muted)",
             borderColor: "var(--border)",
           }}
         >
           <FileJson className="h-5 w-5" style={{ color: "var(--primary)" }} />
-          <span>Choose 18Birdies Export (.json)</span>
+          <span>Choose Export File(s) (.json or .csv)</span>
+          <span className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>
+            Select multiple files at once (e.g. Garmin Golf-SCORECARD.json + Golf-SHOT.json)
+          </span>
           <input
             type="file"
-            accept="application/json,.json"
+            accept="application/json,.json,text/csv,.csv"
+            multiple
             onChange={(e) => void handleImportFile(e)}
             className="hidden"
           />
         </label>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-bold" style={{ color: "var(--text-muted)" }}>
+            CSV Shot Distance Unit
+          </span>
+          <select
+            value={csvUnitOverride}
+            onChange={(e) => setCsvUnitOverride(e.target.value as "auto" | "yd" | "m")}
+            className="h-9 rounded-lg border px-2 font-bold"
+            style={{
+              backgroundColor: "var(--bg)",
+              borderColor: "var(--border)",
+              color: "var(--text)",
+            }}
+          >
+            <option value="auto">Auto-detect</option>
+            <option value="yd">Yards</option>
+            <option value="m">Metres</option>
+          </select>
+        </div>
+
+        <details
+          className="rounded-xl border p-3 text-xs"
+          style={{ backgroundColor: "var(--bg)", borderColor: "var(--border)" }}
+        >
+          <summary className="cursor-pointer font-extrabold">
+            How to export from Garmin, 18Birdies, Golf Pad &amp; other apps
+          </summary>
+          <ul className="mt-2 list-disc space-y-1.5 pl-4 leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            <li>
+              <strong>Garmin Golf:</strong> Request your archive at{" "}
+              <a
+                href="https://www.garmin.com/en-US/account/datamanagement/exportdata/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 font-bold underline"
+                style={{ color: "var(--primary)" }}
+              >
+                Garmin Data Management
+                <ExternalLink className="h-3 w-3" />
+              </a>{" "}
+              and upload <code>Golf-SCORECARD.json</code> / <code>Golf-SHOT.json</code> from <code>DI_CONNECT</code>.
+            </li>
+            <li>
+              <strong>18Birdies:</strong> Settings → Account → Request My Data → upload <code>18Birdies_archive.json</code>.
+            </li>
+            <li>
+              <strong>Golf Pad:</strong> Web dashboard → Rounds / Shots → <em>Export to CSV</em>.
+            </li>
+            <li>
+              <strong>Arccos / Shot Scope / Golfshot / TheGrint:</strong> These apps do not offer public consumer APIs or direct bulk JSON exports yet — if you obtain a CSV report, drop it here and we&apos;ll parse it automatically.
+            </li>
+          </ul>
+        </details>
 
         {importMsg && (
           <div

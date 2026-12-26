@@ -16,6 +16,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useSettings } from "@/components/SettingsContext";
 import { getDb } from "@/lib/db";
+import { parseLaunchMonitorCsv } from "@/lib/importers/launch-monitors";
 import { createSampleTrackManSession } from "@/lib/importers/trackman";
 import {
   getClubRowDisplayValues,
@@ -74,6 +75,7 @@ function RangeContent() {
   const [tab, setTab] = useState<"screenshot" | "url" | "paste">("screenshot");
   const [reportUrl, setReportUrl] = useState("");
   const [pasteText, setPasteText] = useState("");
+  const [csvUnitOverride, setCsvUnitOverride] = useState<"auto" | "yd" | "m">("auto");
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -169,29 +171,50 @@ function RangeContent() {
     setImportMsg(null);
     try {
       const trimmed = pasteText.trim();
-      const body =
-        trimmed.startsWith("{") || trimmed.startsWith("[")
-          ? { jsonPayload: JSON.parse(trimmed) }
-          : { csvText: trimmed };
-      const res = await fetch("/api/trackman/import-report", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        const res = await fetch("/api/trackman/import-report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonPayload: JSON.parse(trimmed) }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(json.error ?? "Could not parse JSON data.");
+        }
+        const session: TrackManSession = {
+          id: `tm_${Date.now()}`,
+          name: json.sessionName ?? "Launch Monitor Export",
+          importedAt: Date.now(),
+          shots: json.shots ?? [],
+        };
+        await getDb().trackmanSessions.put(session);
+        setImportMsg({
+          type: "ok",
+          text: `Imported ${session.shots.length} shots.`,
+        });
+        setPasteText("");
+        return;
+      }
+
+      const parsed = parseLaunchMonitorCsv(trimmed, {
+        unitOverride: csvUnitOverride,
+        fallbackUnit: unit,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error ?? "Could not parse TrackMan data.");
+      if (parsed.shots.length === 0) {
+        throw new Error(
+          "No valid shots detected. Ensure headers include Club and Carry/Total Distance.",
+        );
       }
       const session: TrackManSession = {
-        id: `tm_${Date.now()}`,
-        name: json.sessionName ?? "TrackMan Export",
+        id: `lm_${Date.now()}`,
+        name: `${parsed.source} · ${new Date().toLocaleDateString()}`,
         importedAt: Date.now(),
-        shots: json.shots ?? [],
+        shots: parsed.shots,
       };
       await getDb().trackmanSessions.put(session);
       setImportMsg({
         type: "ok",
-        text: `Imported ${session.shots.length} shots.`,
+        text: `Imported ${parsed.shots.length} shots from ${parsed.source} (${parsed.detectedUnit === "yd" ? "yards/mph" : "metres/km/h"}).`,
       });
       setPasteText("");
     } catch (err) {
@@ -201,6 +224,73 @@ function RangeContent() {
       });
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleUploadLaunchMonitorFiles = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    setImporting(true);
+    setImportMsg(null);
+    try {
+      let totalShots = 0;
+      const sources = new Set<string>();
+      for (const file of files) {
+        const text = await file.text();
+        const trimmed = text.trim();
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+          const res = await fetch("/api/trackman/import-report", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ jsonPayload: JSON.parse(trimmed) }),
+          });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error ?? `Failed to parse ${file.name}`);
+          const shots = json.shots ?? [];
+          if (shots.length > 0) {
+            await getDb().trackmanSessions.put({
+              id: `lm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              name: json.sessionName ?? file.name.replace(/\.(json|csv)$/i, ""),
+              importedAt: Date.now(),
+              shots,
+            });
+            totalShots += shots.length;
+            sources.add("JSON Export");
+          }
+        } else {
+          const parsed = parseLaunchMonitorCsv(trimmed, {
+            unitOverride: csvUnitOverride,
+            fallbackUnit: unit,
+          });
+          if (parsed.shots.length > 0) {
+            await getDb().trackmanSessions.put({
+              id: `lm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              name: `${parsed.source} · ${file.name.replace(/\.csv$/i, "")}`,
+              importedAt: Date.now(),
+              shots: parsed.shots,
+            });
+            totalShots += parsed.shots.length;
+            sources.add(parsed.source);
+          }
+        }
+      }
+      if (totalShots === 0) {
+        throw new Error("No valid shot rows found in the selected file(s).");
+      }
+      setImportMsg({
+        type: "ok",
+        text: `Imported ${totalShots} shot(s) from ${Array.from(sources).join(", ")}.`,
+      });
+    } catch (err) {
+      setImportMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not read file(s).",
+      });
+    } finally {
+      setImporting(false);
+      e.target.value = "";
     }
   };
 
@@ -521,7 +611,7 @@ function RangeContent() {
             }}
           >
             <FileSpreadsheet className="h-4 w-4 shrink-0" />
-            <span>CSV / JSON</span>
+            <span>Garmin / CSV</span>
           </button>
         </div>
 
@@ -845,12 +935,57 @@ function RangeContent() {
             </button>
           </form>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-3">
+            <label
+              className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-4 text-center"
+              style={{
+                backgroundColor: "var(--surface-muted)",
+                borderColor: "var(--border)",
+              }}
+            >
+              <FileSpreadsheet className="h-5 w-5" style={{ color: "var(--primary)" }} />
+              <span className="text-sm font-extrabold">
+                Upload Launch Monitor CSV / JSON
+              </span>
+              <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+                Auto-detects Garmin Approach R10, Rapsodo MLM2PRO, FlightScope Mevo+, Foresight/SkyTrak &amp; TrackMan
+              </span>
+              <input
+                type="file"
+                accept=".csv,.txt,.json,text/csv,application/json"
+                multiple
+                onChange={(e) => void handleUploadLaunchMonitorFiles(e)}
+                className="hidden"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold" style={{ color: "var(--text-muted)" }}>
+                Export Units (if CSV omits headers)
+              </span>
+              <select
+                value={csvUnitOverride}
+                onChange={(e) =>
+                  setCsvUnitOverride(e.target.value as "auto" | "yd" | "m")
+                }
+                className="h-9 rounded-lg border px-2 font-bold"
+                style={{
+                  backgroundColor: "var(--bg)",
+                  borderColor: "var(--border)",
+                  color: "var(--text)",
+                }}
+              >
+                <option value="auto">Auto-detect</option>
+                <option value="yd">Yards &amp; mph</option>
+                <option value="m">Metres &amp; km/h</option>
+              </select>
+            </div>
+
             <textarea
-              rows={5}
+              rows={4}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
-              placeholder="Paste TrackMan Performance Studio CSV (with Club, Carry, Total, Side, Ball Speed, Club Speed, Club Path, Face Angle) or JSON..."
+              placeholder="Or paste CSV (comma, semicolon, or tab separated) / JSON from Garmin R10, Rapsodo, Mevo+, SkyTrak, or TrackMan..."
               className="w-full rounded-xl border p-3 text-xs font-mono outline-none"
               style={{
                 backgroundColor: "var(--bg)",
@@ -866,6 +1001,21 @@ function RangeContent() {
             >
               {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : "Parse & Save Session"}
             </button>
+
+            <details
+              className="rounded-xl border p-3 text-xs"
+              style={{ backgroundColor: "var(--bg)", borderColor: "var(--border)" }}
+            >
+              <summary className="cursor-pointer font-extrabold">
+                How to export from Garmin R10, Rapsodo, Mevo+ &amp; TrackMan
+              </summary>
+              <ul className="mt-2 list-disc space-y-1 pl-4" style={{ color: "var(--text-muted)" }}>
+                <li><strong>Garmin Approach R10:</strong> Open Garmin Golf app → Driving Range session → ⋯ → <em>Export to CSV</em>. European semicolon CSVs are supported automatically.</li>
+                <li><strong>Rapsodo MLM2PRO:</strong> Export session CSV via R-Cloud web portal and upload directly above.</li>
+                <li><strong>FlightScope Mevo+ / FS Golf:</strong> Export session CSV from FS Golf or MyFlightScope.</li>
+                <li><strong>Foresight / SkyTrak:</strong> Export shot table CSV from FSX / SkyTrak app and drop it here.</li>
+              </ul>
+            </details>
           </div>
         )}
 

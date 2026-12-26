@@ -202,8 +202,8 @@ export function OnboardingModal() {
                     Works Immediately (Free)
                   </div>
                   <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
-                    <li>TrackMan screenshot OCR &amp; CSV/JSON import</li>
-                    <li>18Birdies archive JSON &amp; GPS shots</li>
+                    <li>Garmin R10, TrackMan, Rapsodo &amp; Mevo+ CSV/OCR</li>
+                    <li>Garmin Golf, 18Birdies &amp; Golf Pad round imports</li>
                     <li>Club Fitting &amp; Trade-In Lab (Beta)</li>
                     <li>Live GPS &amp; 3D green reader once cached</li>
                   </ul>
@@ -459,7 +459,7 @@ export function OnboardingModal() {
                 <div>
                   <div className="font-extrabold">3. Post-Round &amp; Practice (Range, Swing, Fitting, Rounds)</div>
                   <p className="mt-0.5" style={{ color: "var(--text-muted)" }}>
-                    Upload TrackMan screenshots or CSVs, import 18Birdies JSON archives, pair phone swing videos, and let the <strong>Club Fitting Lab (Beta)</strong> spot gaps and trade-in upgrades.
+                    Import Garmin R10 / TrackMan / Rapsodo sessions, Garmin Golf, 18Birdies &amp; Golf Pad rounds, pair swing videos, and let the <strong>Club Fitting Lab (Beta)</strong> spot gaps and trade-in upgrades.
                   </p>
                 </div>
               </div>
